@@ -306,7 +306,7 @@ const Life = (() => {
       s.road = sim.nearest(s.at || s.door); if (!s.road) continue;
       if (s.b.house) { const w = wall(s.b.house.ring, s.road.p); if (!w) continue; const k = clamp(w.len / 7, 0.7, 1.5); s.out = w.o; s.door = [w.m[0] + w.o[0] * 0.5, w.m[1] + w.o[1] * 0.5]; F.add(w.m[0] + w.o[0] * 0.45, w.m[1] + w.o[1] * 0.45, s.z, Math.atan2(-w.o[0], w.o[1]), k, 0, s.color); s.open = true; const logo = logos[s.b.owner]; if (logo) P.push([w.m[0] + w.o[0] * 0.95, w.m[1] + w.o[1] * 0.95, s.z + 5.2 * k, w.o[0], w.o[1], 1.2 * k, s.color, logo, 1]); }
       else if (!s.door) { s.door = [s.at[0], s.at[1] - 5]; s.out = [0, -1]; s.open = true; }
-      s.road = sim.nearest(s.door) || s.road; if (s.b.my ? s.b.my.on : true) doorLights.add(s.door[0] + s.out[0] * 2, s.door[1] + s.out[1] * 2, s.z, 0, 1.25, 0, s.color);
+      s.road = sim.nearest(s.door) || s.road; if ((s.b.my ? s.b.my.on : true) && E.hours.open(s.b, clock)) doorLights.add(s.door[0] + s.out[0] * 2, s.door[1] + s.out[1] * 2, s.z, 0, 1.25, 0, s.color);
     }
     for (const q of cozy) doorLights.add(q[0], q[1], q[2], 0, 0.9, 0, [1, 1, 1]);
     if (party) for (const s of shops) if (s.road && s.out && s.b.owner !== E.NPC) { const o = s.out, far = s.b.house ? 1.5 : 0.6, w = s.b.house ? 2.9 : 3.4, yaw = Math.atan2(o[0], -o[1]); for (const q of [-1, 1]) put(statics, 'deko_' + party).add(s.door[0] + o[0] * far - o[1] * w * q, s.door[1] + o[1] * far + o[0] * w * q, s.z, yaw, 1.1, 0, s.color); }
@@ -368,7 +368,7 @@ const Life = (() => {
     if (!sim.road) return; beat -= dt;
     if (beat < 0) {
       beat = 0.7; populate(); if (zoom >= PEOPLEZ) queue();
-      if (zoom >= PEOPLEZ) for (const s of shops) if (s.open && s.road && s.door && s.b.owner !== E.NPC && Math.hypot(s.door[0] - sim.mid[0], s.door[1] - sim.mid[1]) < sim.R) { if (s.b.my && (!s.b.my.on || s.b.my.rev < 1)) continue; if (Math.random() < 0.22 + 0.2 * s.pull) customer(s); }
+      if (zoom >= PEOPLEZ) for (const s of shops) if (s.open && s.road && s.door && s.b.owner !== E.NPC && Math.hypot(s.door[0] - sim.mid[0], s.door[1] - sim.mid[1]) < sim.R) { if (s.b.my && (!s.b.my.on || s.b.my.rev < 1) || !E.hours.open(s.b, clock)) continue; if (Math.random() < 0.22 + 0.2 * s.pull) customer(s); }
     }
     sim.shut = City.step(dt, sim.mid); const n = Math.ceil(dt / 0.034); for (let i = 0; i < n; i++) sim.step(dt / n); for (const w of sim.walkers) if (w.moving) w.phase = (w.phase + dt * w.moving * (w.bike ? 1.5 : 4.3)) % (TAU * 2);
     if (hilly()) { const all = sim.cars.length + sim.walkers.length; for (let i = 0; i < 12 && all; i++) { turnZ = (turnZ + 1) % all; const o = turnZ < sim.cars.length ? sim.cars[turnZ] : sim.walkers[turnZ - sim.cars.length]; if (o) o.z = height(o.x, o.y); } }

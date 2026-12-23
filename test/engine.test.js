@@ -359,3 +359,12 @@ test('Kundentypen: Mischung, Vorlieben und Preise', () => {
   const m0 = F.mix([], BERLIN), m1 = F.mix([{ type: 'schule', pos: near(0.002) }], BERLIN); assert.ok(m1[0] > m0[0] + 0.1, 'Schule zieht Schüler an'); const S = [0.8, 0.1, 0.1], R = [0.1, 0.1, 0.8];
   assert.ok(F.taste(S, 'sneaker', 1) > F.taste(R, 'sneaker', 1)); assert.ok(F.taste(R, 'moebel', 1) > F.taste(S, 'moebel', 1) * 2); assert.ok(F.taste(R, 'eis', 1.5) > F.taste(R, 'eis', 1)); assert.ok(F.taste(S, 'eis', 1.5) < F.taste(S, 'eis', 1)); assert.ok(F.fit(S, 'eiswagen') > 1.2); assert.equal(F.fit(S, 'mine'), 0);
 });
+
+test('Öffnungszeiten: Tagesverlauf, Schichten, Zuschlag und Löhne', () => {
+  const T = E.hours; for (const k of ['kiosk', 'supermarkt', 'moebelhaus', 'sneakerladen']) { assert.ok(Math.abs(T.total(k, 'normal', 0) - 1) < 1e-9, 'normal bleibt im Schnitt gleich'); assert.ok(T.total(k, 'tag', 0) < 1 && T.total(k, 'nacht', 0) > 1); }
+  assert.ok(T.total('kiosk', 'nacht', 0) > T.total('moebelhaus', 'nacht', 0) + 0.05, 'Nachts lohnt sich der Kiosk mehr'); assert.ok(T.total('kiosk', 'nacht', 1) > T.total('kiosk', 'nacht', 0));
+  const b = { type: 'kiosk', pos: [0, 0], hours: 'tag', staff: [{}] }, at = (h) => h / 24 * E.DAY_MS; assert.equal(T.now(b, at(23)), 0); assert.equal(T.open(b, at(23)), false); assert.ok(T.now(b, at(12)) > 1); assert.equal(T.price({ ...b, extra: 2 }, at(23)), 1.3); assert.equal(T.price({ ...b, extra: 2 }, at(12)), 1);
+  assert.ok(T.pay({ ...b, hours: 'nacht' }) > 1); assert.equal(T.has({ type: 'forst', pos: [0, 0] }), false); assert.equal(T.now({ type: 'forst', pos: [0, 0] }, 5), 1);
+  const w = { rev: 0, buildings: { a: { ...b, id: 'a', owner: 'x' } } }; for (const v of ['quatsch', '__proto__', 5]) assert.throws(() => T.COMMANDS.hours(w, { id: 'x' }, { id: 'a', v }));
+  T.COMMANDS.hours(w, { id: 'x' }, { id: 'a', v: 'nacht', extra: 1 }); assert.equal(w.buildings.a.hours, 'nacht'); assert.equal(w.buildings.a.extra, 1); assert.throws(() => T.COMMANDS.hours(w, { id: 'x' }, { id: 'a', extra: 9 }));
+});

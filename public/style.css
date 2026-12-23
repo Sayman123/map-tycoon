@@ -58,6 +58,7 @@ p{margin:0}
 .kpis{display:grid;grid-template-columns:repeat(3,1fr);background:var(--tint);border-radius:12px;padding:10px 12px;gap:8px;margin:8px 0}
 .kpis b{display:block;font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}.kpis span{font-size:13px;color:var(--soft)}
 .warn{background:#fff0c9;border-radius:10px;padding:8px 12px;margin:8px 0;font-weight:600}
+.note { display: flex; gap: 8px; align-items: center; background: #e6ebf6; border-radius: 10px; padding: 8px 12px; margin: 8px 0; font-weight: 600; }
 .stock{border-top:1px solid var(--line);padding:9px 0}
 .stock>button{width:100%;background:none;padding:0;display:grid;grid-template-columns:auto 1fr auto;gap:4px 9px;align-items:center;text-align:left}
 .stock .fill{grid-column:1/-1;height:7px;border-radius:4px;background:var(--line);overflow:hidden}.fill i{display:block;height:100%;background:var(--ink)}.fill i.low{background:var(--red)}
@@ -275,3 +276,7 @@ body[data-hint=build] #bar [data-v=build]::after, body[data-hint=firms] #bar [da
 .siteline { display: grid; grid-template-columns: 26px 1fr auto; gap: 11px; align-items: center; background: #fff0cc; border-radius: 14px; padding: 12px 14px; margin: 12px 0; } .siteline > svg { width: 24px; height: 24px; color: #a8660a; } .siteline b, .siteline small { display: block; } .siteline small { font-size: 13px; }
 /* Kundentypen */
 .folk { margin: 8px 0 10px; } .folk > div { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; } .folk i { display: block; min-width: 3px; } .folk > span { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 7px; font-size: 13px; } .folk em { font-style: normal; display: inline-flex; align-items: center; gap: 6px; } .folk u { width: 10px; height: 10px; border-radius: 3px; }
+/* Öffnungszeiten */
+.day { display: flex; gap: 2px; height: 58px; align-items: flex-end; margin-top: 6px; } .day i { flex: 1; height: 100%; display: flex; align-items: flex-end; background: #f2f6f8; border-radius: 3px; } .day i.n { background: #e4e9f3; } .day u { display: block; width: 100%; background: #f2b01e; border-radius: 3px; min-height: 0; } .day i.n u { background: #5f6fb0; } .day i.now { box-shadow: 0 0 0 2px var(--ink, #12324a); }
+.hoursaxis { display: flex; justify-content: space-between; font-size: 12px; color: var(--soft); margin: 4px 0 10px; }
+.choice + .sub { margin-top: 8px; }

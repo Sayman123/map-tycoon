@@ -1,11 +1,11 @@
 {
-  "version": "0.23.0",
-  "file": "game-0.23.0.json.gz",
-  "size": 1779044,
-  "sha256": "a47db183c9fb0754f024e1edf1c9a9ced8c2cc0f6f39a567f81dfb07ea4d3b2b",
+  "version": "0.24.0",
+  "file": "game-0.24.0.json.gz",
+  "size": 1782715,
+  "sha256": "e366c1a392adf49f5f57e34a5ed17032fe4efdda5975896a5e5569ed282ec637",
   "notes": [
-    "Kundentypen: Schüler, Familien und Reiche wohnen verschieden verteilt und kaufen verschieden ein",
-    "Beim Bauen und Kaufen siehst du, wer dort wohnt und ob dein Laden dazu passt",
-    "Schulen, Parks und Hochhäuser verändern, wer in ein Viertel zieht"
+    "Öffnungszeiten: nur am Tag, normal oder rund um die Uhr mit Nachtschicht",
+    "Ein Streifen zeigt, wann am meisten los ist, mittags und nach Feierabend",
+    "Nachtzuschlag: Nachts mehr pro Stück verlangen"
   ]
 }
