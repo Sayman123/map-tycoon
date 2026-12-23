@@ -27,7 +27,7 @@ test('Eiswagen verdient von allein und bestellt nach', () => {
 });
 test('Alle Firmen: Einnahmen und Amortisation bleiben im Rahmen', () => {
   for (const type of Object.keys(E.TYPES)) {
-    if (type === 'lager' || type === 'zentrale' || E.TYPES[type].line || E.TYPES[type].gift) continue;
+    if (type === 'lager' || type === 'zentrale' || E.TYPES[type].line || E.TYPES[type].gift || E.TYPES[type].fleet) continue;
     const w = fresh(), p = player(w, 'Test'); w.players[p].starter = false; w.players[p].cash = 1e7; w.players[p].goal = 99;
     const pos = type === 'solarturm' ? [31, 27.5] : /kautschuk|baumwoll/.test(type) ? [101.7, 3.2] : type !== 'freizeitpark' && /hof|forst|mine|park|fabrik|werk|weberei|speicher|brunnen/.test(type) ? [12.2, 53.3] : BERLIN;
     const { id } = ok(E.command(w, p, 'build', needsHouse(type) ? { type, ...findKind(pos, 'leer') } : { type, pos, water: true }));
@@ -327,4 +327,11 @@ test('Stadtprojekte lassen den Bezirk wachsen, Abzeichen gibt es nur einmal', ()
   const w = fresh(), a = player(w, 'Anna'), p = w.players[a]; p.badges = {}; p.starter = false; p.cash = 1e6; p.goal = 99; const at = (x) => [BERLIN[0] + x / 67750, BERLIN[1]]; ok(E.command(w, a, 'build', { type: 'park', pos: at(0) })); const f = p.fame; ok(E.command(w, a, 'build', { type: 'schule', pos: at(120) })); assert.ok(p.fame >= f + 8); run(w, 60); const t = E.view(w, a).towns[0]; assert.ok(t.g > 0.08 && t.want < 0.25, JSON.stringify(t));
   assert.ok(p.badges.erste && p.badges.hundert); assert.ok(!p.badges.million || true); const c = p.cash, n = Object.keys(p.badges).length; run(w, 1); assert.equal(Object.keys(p.badges).length, n); assert.ok(p.cash <= c + 1); ok(E.command(w, a, 'build', { type: 'haltestelle', pos: at(200) })); run(w, 1); assert.ok(p.badges.stadt);
   const old = JSON.parse(JSON.stringify(w)); delete old.players[a].badges; const c1 = old.players[a].cash; E.attach(old); assert.ok(old.players[a].badges.stadt); assert.equal(old.players[a].cash, c1);
+});
+test('Fuhrpark: passendes Fahrzeug, Fahrer, Betriebshof und Kühlware', () => {
+  const w = fresh(), a = player(w, 'Anna'), p = w.players[a], M = E.motor; p.starter = false; p.cash = 1e6; p.goal = 99; const id = ok(E.command(w, a, 'build', { type: 'kiosk', ...findKind(BERLIN, 'leer') })).id, b = w.buildings[id]; ok(E.command(w, a, 'hire', { id, who: 'all' }));
+  no(E.command(w, a, 'buyTruck', { k: 'sattel' }), /Betriebshof/); no(E.command(w, a, 'buyTruck', { k: 'panzer' }), /gibt es nicht/); for (const k of ['transporter', 'lkw', 'kuehl']) ok(E.command(w, a, 'buyTruck', { k })); assert.equal(M.pick(p, { holz: 100 }, w.now).k, 'transporter'); assert.equal(M.pick(p, { holz: 400 }, w.now).k, 'lkw'); assert.equal(M.pick(p, { eis: 200 }, w.now).k, 'kuehl');
+  const cut = M.fit({ eis: 300, wasser: 100 }, { k: 'transporter' }); assert.ok(cut.eis + cut.wasser <= 130 && cut.wasser > 20); ok(E.command(w, a, 'refill', { id })); const s = Object.values(w.shipments)[0]; assert.equal(s.car, 'kuehl'); run(w, 6); assert.ok(b.fresh > w.now, 'frisch'); assert.ok(p.trucks.find((t) => t.k === 'kuehl').wear > 0);
+  for (let i = 0; i < 2; i++) ok(E.command(w, a, 'buyTruck', {})); no(E.command(w, a, 'buyTruck', {}), /Stellplätze/); ok(E.command(w, a, 'build', { type: 'betriebshof', pos: [13.6, 52.6] })); ok(E.command(w, a, 'buyTruck', { k: 'sattel' })); const t = p.trucks[5], v0 = M.speed(t), who = M.drivers(p, w.now)[0]; ok(E.command(w, a, 'hireDriver', { id: t.id, who: who.id })); assert.ok(M.speed(t) > v0); b.on = false; const c0 = p.cash; run(w, 10); assert.ok(p.cash > c0 + 300, 'verdient ' + (p.cash - c0)); ok(E.command(w, a, 'jobsOff', { id: t.id, off: true })); assert.equal(M.earns(t), 0);
+  t.wear = 0.9; run(w, 1); assert.equal(t.wear, 0, 'Werkstatt repariert'); ok(E.command(w, a, 'fireDriver', { id: t.id })); ok(E.command(w, a, 'sellTruck', { id: t.id })); assert.equal(p.trucks.length, 5); JSON.stringify(E.view(w, a));
 });

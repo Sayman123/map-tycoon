@@ -1,13 +1,12 @@
 {
-  "version": "0.18.0",
-  "file": "game-0.18.0.json.gz",
-  "size": 1730557,
-  "sha256": "ee6780a9fefc30295399d1112794d666c3117f0806a6b243ec440c8d918012b7",
+  "version": "0.19.0",
+  "file": "game-0.19.0.json.gz",
+  "size": 1742797,
+  "sha256": "1127e1a914055f4300ab7d576299f8fd04838e3e526b2b75e990c4f55321d2ea",
   "notes": [
-    "Kunden geben Sterne für Preis, Auswahl und Bedienung und schreiben Bewertungen",
-    "Umwelt: Fabriken rauchen und machen Dreck, Filter, Parks und sauberer Strom helfen",
-    "Neue Kraftwerke: Wasserkraft, Biogas, Gaskraftwerk und Solarturm",
-    "Stadtprojekte: Haltestelle, Spielplatz, Stadtpark und Schule lassen deinen Bezirk wachsen",
-    "Album mit 32 Abzeichen"
+    "Fuhrpark: Transporter, LKW, Kühlwagen und Sattelzug mit eigenen Modellen",
+    "Fahrer mit Talenten und Erfahrung, sie werden mit jeder Fahrt besser",
+    "Betriebshof mit Werkstatt und Tankstelle, freie Fahrzeuge verdienen Geld mit Fahrten für andere",
+    "Kühlwagen bringen Eis, Milch und Lebensmittel ganz frisch, Kunden zahlen dafür mehr"
   ]
 }
