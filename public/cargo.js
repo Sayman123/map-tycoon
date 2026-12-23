@@ -81,6 +81,9 @@ const Cargo = (() => {
       const taken = world.depots.filter((o) => o.set).concat(world.buildings).filter((o) => Math.abs(o.pos[1] - b.pos[1]) < 0.03).map((o) => Life.local(o.pos)), spot = findSpot({ want: E.DEPOTS[d.n].near * 1000, min: 110, max: 1700, ks: [1, 0.8, 0.62, 0.48], W: 29, H: 21 }, b.pos, taken);
       if (spot) { looking = true; try { await act('depotSpot', { id: d.id, pos: spot.pos, yaw: spot.yaw, k: spot.k }); } finally { looking = false; } return; }
     }
+    for (const c of world.clients || []) {   // Großkunden ziehen in ein echtes Haus, am liebsten in ein öffentliches
+      if (c.set || asked.has(c.id) || !tiles.has(tileOf(c.pos)) || E.distKm(c.pos, [Life.anchor.c.lng, Life.anchor.c.lat]) > 3) continue; const spot = office(c); if (!spot) continue; asked.add(c.id); looking = true; try { await act('clientSpot', { id: c.id, pos: spot }); } finally { looking = false; } return;
+    }
     for (const t of towns) {                 // ein gut versorgter Bezirk bekommt neue Wohnhäuser
       if (t.room < 1 || asked.has(t.k) || !tiles.has(tileOf(t.pos)) || E.distKm(t.pos, [Life.anchor.c.lng, Life.anchor.c.lat]) > 3) continue; asked.add(t.k);
       const near = (o) => Math.abs(o.pos[1] - t.pos[1]) < 0.03 && Math.abs(o.pos[0] - t.pos[0]) < 0.06, all = world.buildings.filter((b) => !b.house), units = world.buildings.flatMap((b) => (b.units || []).map((u) => ({ pos: [u[1], u[2]] })).concat((b.poles || []).map((p) => ({ pos: p }))));
@@ -88,6 +91,14 @@ const Cargo = (() => {
       const spot = findSpot({ want: 260, min: 45, max: 900, ks: [1], W: 14.5, H: 10.5, gap: 31, like: HOME }, t.pos, big.concat(units.concat(world.homes || []).filter(near).map((o) => Life.local(o.pos))));
       if (spot) { looking = true; try { const r = await act('townSpot', { k: t.k, pos: spot.pos, yaw: spot.yaw + Math.PI }); if (r && r.ok) { asked.delete(t.k); if (GameMap.map.getZoom() > 14) GameMap.pop(spot.pos, 'Neues Wohnhaus'); } } finally { looking = false; } return; }
     }
+  }
+
+  /** Eingang eines passenden Hauses: die Mitte der Wand, die der Straße am nächsten ist. */
+  function office(c) {
+    const me0 = Life.local(c.pos), size = (r) => { let s = 0; for (let i = 0; i < r.length - 1; i++) s += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return Math.abs(s / 2); }, lines = localLines(around(c.pos, 0.5).flatMap((t) => t.lines.filter((l) => l.cls !== 'path' && Traffic.DRIVE[l.cls]))); if (!lines.length) return null;
+    const list = GameMap.housesNear(c.pos, 0.45).filter((h) => h.lit > 0 && h.lit < 0.4 && !h.base).map((h) => { const r = h.ring.map((p) => Life.local(p)), a = size(r); return { r, v: Math.hypot(r[0][0] - me0[0], r[0][1] - me0[1]) + (h.lit < 0.2 ? 0 : 150) + (a < 350 ? 600 : a > 6000 ? 400 : 0) }; }).sort((x, y) => x.v - y.v).slice(0, 5);
+    for (const h of list) { let best = null, d = 45; for (let i = 0; i < h.r.length - 1; i++) { const m = [(h.r[i][0] + h.r[i + 1][0]) / 2, (h.r[i][1] + h.r[i + 1][1]) / 2]; if (Math.hypot(h.r[i][0] - h.r[i + 1][0], h.r[i][1] - h.r[i + 1][1]) < 4) continue; for (const l of lines) for (let k = 0; k < l.pts.length - 1; k++) { const a = l.pts[k], b = l.pts[k + 1], x = b[0] - a[0], y = b[1] - a[1], u = Math.max(0, Math.min(1, ((m[0] - a[0]) * x + (m[1] - a[1]) * y) / (x * x + y * y || 1))), px = a[0] + x * u, py = a[1] + y * u, e = Math.hypot(m[0] - px, m[1] - py); if (e < d) { d = e; const n = e || 1; best = [m[0] + (px - m[0]) / n * 0.6, m[1] + (py - m[1]) / n * 0.6]; } } } if (best) return Life.lngLat(best[0], best[1]); }
+    return null;
   }
 
   /** Rivalen eröffnen nur in echten Geschäftshäusern. Der Spielserver plant, die Karte sucht das Haus. */

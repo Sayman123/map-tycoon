@@ -1,11 +1,11 @@
 {
-  "version": "0.20.0",
-  "file": "game-0.20.0.json.gz",
-  "size": 1753176,
-  "sha256": "d1d8a61f48c6531bb1f1b52f0743256aa16d23b9c81331f89b3590dd376f1e96",
+  "version": "0.21.0",
+  "file": "game-0.21.0.json.gz",
+  "size": 1763069,
+  "sha256": "aae62e7ba53e9622587d1704248837291c02f4043451c96d63f1cf509739c86c",
   "notes": [
-    "Onlineshop: Bau ein Paketzentrum, und die Leute bestellen bei dir im Internet",
-    "Lieferwagen fahren von Haus zu Haus, ein Bote trägt das Paket bis zur Tür",
-    "Versand wählen: gratis, normal oder express, und mehr Lieferwagen kaufen"
+    "Großkunden: Schulen, Hotels, Krankenhäuser und andere schließen Lieferverträge mit dir ab",
+    "Pünktlich liefern bringt mehr Geld als der Markt und am Ende einen Bonus, zu spät kostet Strafe",
+    "Fristen von Aufträgen und Verträgen laufen nicht weiter, wenn das Spiel zu ist"
   ]
 }

@@ -264,3 +264,9 @@ body[data-hint=build] #bar [data-v=build]::after, body[data-hint=firms] #bar [da
 /* Paketzentrum */
 .vans{display:flex;align-items:center;gap:14px;margin:4px 0 8px}.vans img{flex:none;width:84px;height:84px;object-fit:contain}.vans>div{flex:1;min-width:0}.vans b,.vans small{display:block}.vans .meter{margin-top:7px}.meter i.low{background:#d93a26}
 .choice button>svg{display:block;margin-bottom:5px}
+/* Großkunden */
+.client { border: 2px solid var(--line); border-radius: 16px; padding: 4px 14px 12px; margin-top: 12px; } .client.on { border-color: var(--ink, #12324a); } .client .job { border-top: 0; padding: 10px 0 6px; } .client .plate { width: 44px; height: 44px; } .client .plate svg { width: 21px; height: 21px; }
+.rounds { display: flex; gap: 5px; margin: 2px 0 8px; } .rounds i { flex: 1; height: 6px; border-radius: 3px; background: #dfe6ea; } .rounds i.ok { background: #1f8a5b; } .rounds i.bad { background: #d93a26; } .rounds i.now { background: linear-gradient(90deg, #f2b01e 50%, #dfe6ea 50%); }
+.score.wide { grid-template-columns: 122px 1fr 74px; } .score.wide span { display: flex; align-items: center; gap: 7px; } .score.wide .meter { display: flex; } .score.wide .meter i { background: #1f8a5b; } .score.wide .meter em { display: block; height: 100%; background: repeating-linear-gradient(45deg, #9fd0b8 0 5px, #c9e6d8 5px 10px); }
+.says { font-style: italic; margin: 2px 0 8px; } .says::before { content: "„"; } .says::after { content: "“"; }
+.client .flow em { font-style: normal; display: inline-flex; align-items: center; gap: 5px; background: var(--tint); border-radius: 8px; padding: 4px 9px 4px 7px; } .client .flow em.less { background: #fff0cc; } .client .flow svg { width: 16px; height: 16px; } .client .flow { margin-bottom: 8px; }

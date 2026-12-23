@@ -125,7 +125,7 @@ const GameMap = (() => {
       return { type: 'Feature', properties: { id: b.id, n: b.name, k: own ? 3 : npc ? 1 : 2, s0: own ? 0.75 : npc || foe ? 0.32 : 0.5, s1: own ? 0.95 : npc ? 0.6 : 0.8, icon: (b.sale && !own ? 'sale|' : 'pin|') + (foe ? foe.logo : E.TYPES[b.type].icon) + '|' + c }, geometry: { type: 'Point', coordinates: b.pos } };
     })));
     feed('models', fc(w.buildings.flatMap((b) => { const c = b.owner === E.NPC ? KIND.gewerbe : colors[b.owner]; return b.house ? [house(b.house, c)] : []; })));
-    feed('depots', fc((w.depots || []).filter((d) => d.set).map((d) => ({ type: 'Feature', properties: { id: d.id, n: E.DEPOTS[d.n].name, icon: 'pin|warehouse|' + E.DEPOTS[d.n].color }, geometry: { type: 'Point', coordinates: d.pos } }))));
+    feed('depots', fc((w.depots || []).filter((d) => d.set).map((d) => ({ type: 'Feature', properties: { id: d.id, n: E.DEPOTS[d.n].name, icon: 'pin|warehouse|' + E.DEPOTS[d.n].color }, geometry: { type: 'Point', coordinates: d.pos } })).concat((w.clients || []).map((c) => ({ type: 'Feature', properties: { id: 'kunde:' + c.id, n: c.name, icon: 'pin|' + E.clients.KINDS[c.k].icon + '|' + E.clients.KINDS[c.k].color }, geometry: { type: 'Point', coordinates: c.pos } })))));
     lanes(); Cargo.setWorld(w, myId); Life.setWorld(w, myId); if (kindsOn) paintKinds();
   }
   /** Gibt Daten nur weiter, wenn sich etwas geändert hat. Jede Weitergabe kostet spürbar Rechenzeit. */
