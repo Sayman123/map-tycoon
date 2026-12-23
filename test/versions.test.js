@@ -11,3 +11,10 @@ test('Updates: auswählen, bestätigen, defekte überspringen', () => {
   assert.throws(() => V.unpack(d, ...pack('0.12.0', { '../boese.js': '' })), /Dateiname/); assert.throws(() => V.unpack(d, { ...pack('0.12.0', f)[0], sha256: 'x' }, pack('0.12.0', f)[1]), /Prüfsumme/);
   fs.rmSync(d, { recursive: true });
 });
+test('Ein abgebrochener Start wirft die neue Version nicht weg, drei Fehlstarts schon', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-')), f = { 'app/main.js': Buffer.from('1').toString('base64') }; V.unpack(d, ...pack('0.3.1', f));
+  for (let i = 0; i < 3; i++) { assert.equal(V.choose(d, '0.3.0'), '0.3.1'); V.forgive(d, '0.3.1'); }
+  assert.equal(V.choose(d, '0.3.0'), null);
+  V.unpack(d, ...pack('0.3.1', f)); assert.equal(V.choose(d, '0.3.0'), '0.3.1'); V.forgive(d, '0.3.1'); V.confirm(d, '0.3.1'); assert.equal(V.choose(d, '0.3.0'), '0.3.1');
+  fs.rmSync(d, { recursive: true });
+});

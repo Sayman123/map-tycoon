@@ -5,12 +5,13 @@ const path = require('path'), versions = require('./versions.js'), FEED = requir
 
 const START = path.join(__dirname, '..', 'public', 'index.html');
 const me = global.mapTycoon;
+try { if (me.updated) versions.forgive(me.dir, me.version); } catch (e) { console.error(e); }
 let win = null, hosted = null, found = null, busy = false;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.setAppUserModelId('app.maptycoon.game');
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => { if (hosted) hosted.save(); });
   app.whenReady().then(open);
@@ -21,10 +22,9 @@ function open() {
   const allowed = new Set(['clipboard-sanitized-write', 'fullscreen']);
   session.defaultSession.setPermissionRequestHandler((wc, what, done) => done(allowed.has(what)));
   win = new BrowserWindow({
-    width: 1360, height: 860, minWidth: 420, minHeight: 560, title: 'Map-Tycoon', backgroundColor: '#0d2c44', icon: path.join(__dirname, 'icon.png'), show: false,
+    width: 1360, height: 860, minWidth: 420, minHeight: 560, title: 'Map-Tycoon lädt', backgroundColor: '#0d2c44', icon: path.join(__dirname, 'icon.png'),   // sofort sichtbar, auch wenn der PC gerade ausgelastet ist
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
-  win.once('ready-to-show', () => win.show());
   win.on('closed', () => { win = null; });
   const outside = (url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); };
   win.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });

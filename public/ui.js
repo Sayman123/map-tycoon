@@ -492,6 +492,7 @@
   });
   $('codeBtn').addEventListener('click', async () => { if (!(await game.resume($('code').value.trim()))) $('joinErr').textContent = 'Diesen Spielcode kennt der Server nicht.'; });
 
+  const loaded = () => { if ($('loading')) $('loading').remove(); };
   (async () => {
     let server = false;
     if (LIVE) try { const h = await (await fetch('api/hello')).json(); server = h.game === 'map-tycoon'; invite = h.invite || []; } catch (e) { /* kein Server */ }
@@ -501,6 +502,7 @@
     Cargo.act = (c, a) => game.cmd ? game.cmd(c, a) : act(c, a);
     await GameMap.init({ onPick, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
     booted = true; Sky.on = store.get('himmel') !== 'aus'; GameMap.idle(true); GameMap.map.on('zoomend', legend);
+    loaded();
     const play = async () => { if (await game.resume()) return; $('where').hidden = true; $('newFirm').hidden = false; $('name').focus({ preventScroll: true }); };
     if (!desktop || server) { if (desktop) { $('toMenu').hidden = false; $('toMenu').onclick = () => desktop.menu(); } return play(); }
     // Desktop-App: erst das Startmenü
@@ -519,5 +521,5 @@
       });
     }
     $('toMenu').hidden = false; $('toMenu').onclick = () => { $('newFirm').hidden = true; $('where').hidden = false; };
-  })();
+  })().catch((e) => { console.error(e); const p = document.querySelector('#loading p'); if (p) p.textContent = 'Die Karte konnte nicht starten. Schließe das Spiel und öffne es noch einmal.'; });
 })();

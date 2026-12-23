@@ -1,14 +1,10 @@
 {
-  "version": "0.7.0",
-  "file": "game-0.7.0.json.gz",
-  "size": 1506505,
-  "sha256": "1ee1fa1732ace5d63240cd220134d8dd975784d984d3ff577cdb2c1dd4800ced",
+  "version": "0.7.1",
+  "file": "game-0.7.1.json.gz",
+  "size": 1507428,
+  "sha256": "6cd46144fb1038fb0136ab66a9a02ea07a95098bc730b40cfc535530b1ff3f1f",
   "notes": [
-    "Tag und Nacht mit Laternen, Scheinwerfern und leuchtenden Fenstern",
-    "Wetter: Sonne, Wolken, Regen, Schnee und Sturm wirken auf Solar und Wind",
-    "Solardach auf eigenen Häusern, in zwei Stufen",
-    "Ladepark für Elektroautos",
-    "Echte Häuser haben jetzt Fenster und Türen",
-    "Aufgeräumtes Baumenü mit Symbolen und Schalter für die Karte unter Mehr"
+    "Beim Start erscheint sofort ein Fenster mit Ladebild",
+    "Ein abgebrochener Start wirft die neue Version nicht mehr weg"
   ]
 }

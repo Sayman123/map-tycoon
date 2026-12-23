@@ -16,7 +16,10 @@ function choose(dir, builtin) {
   if (best && s.good !== best) { s.trying = best; writeState(dir, s); }
   return best;
 }
-function confirm(dir, v) { const s = readState(dir); if (s.trying || s.good !== v) { if (s.trying && s.trying !== v) s.bad = (s.bad || []).concat(s.trying); delete s.trying; s.good = v; writeState(dir, s); } }
+function confirm(dir, v) { const s = readState(dir); if (s.trying || s.good !== v) { if (s.trying && s.trying !== v) s.bad = (s.bad || []).concat(s.trying); delete s.trying; delete s.tries; s.good = v; writeState(dir, s); } }
+
+/** Ein abgebrochener Start zählt nicht gleich als Defekt: Erst nach drei Fehlstarts wird eine Version übersprungen. */
+function forgive(dir, v) { const s = readState(dir); if (s.trying !== v) return; const n = s.tries && s.tries.v === v ? s.tries.n + 1 : 1; s.tries = { v, n }; if (n < 3) delete s.trying; writeState(dir, s); }
 
 /** Entpackt ein Paket ({Pfad: base64}) in einen neuen Ordner. */
 function unpack(dir, info, data) {
@@ -32,4 +35,4 @@ function unpack(dir, info, data) {
   const s = readState(dir); s.bad = (s.bad || []).filter((v) => v !== info.version); writeState(dir, s);
   for (const v of fs.readdirSync(dir)) if (VALID.test(v) && v !== info.version && v !== s.good) fs.rmSync(path.join(dir, v), { recursive: true, force: true });
 }
-module.exports = { VALID, newer, choose, confirm, unpack };
+module.exports = { VALID, newer, choose, confirm, forgive, unpack };

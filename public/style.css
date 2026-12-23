@@ -127,3 +127,7 @@ body.pick #legend{display:none}
 .toggle{display:flex;align-items:center;width:100%;background:none;padding:9px 0;border-top:1px solid var(--line);border-radius:0;text-align:left}.toggle:hover{background:none}.toggle span{flex:1}.toggle i{width:44px;height:26px;border-radius:13px;background:#b9c6cf;position:relative;transition:background .15s}.toggle i::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}.toggle[aria-checked=true] i{background:#2f9e6b}.toggle[aria-checked=true] i::after{left:21px}
 p.trip{margin:9px 0 0}.firm small{display:flex;align-items:center;gap:5px}.firm small svg{width:16px;height:16px}.firm{max-width:260px}
 #panel .head img{border-radius:12px;background:linear-gradient(#cfe6f2,#e9f0dc);flex:none}
+
+/* Ladebild, bis die Karte bereit ist */
+#loading{position:fixed;z-index:20;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0d2c44;color:#fff;text-align:center;padding:24px}#loading img{border-radius:22px}#loading b{font-size:24px;font-weight:800}#loading p{max-width:400px;min-height:66px;color:#c9dbe6}
+#loading i{width:180px;height:6px;border-radius:3px;background:#1f4a68;overflow:hidden;position:relative}#loading i::after{content:'';position:absolute;inset:0;width:40%;border-radius:3px;background:var(--sun);animation:slide 1.3s ease-in-out infinite alternate}@keyframes slide{to{transform:translateX(150%)}}
