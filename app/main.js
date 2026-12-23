@@ -10,6 +10,7 @@ let win = null, hosted = null, found = null, busy = false;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
+  app.commandLine.appendSwitch('force_high_performance_gpu');        // Laptops: die starke Grafikkarte nehmen
   app.setAppUserModelId('app.maptycoon.game');
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
   app.on('window-all-closed', () => app.quit());

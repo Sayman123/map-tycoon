@@ -180,3 +180,12 @@ test('Strommasten verlängern die Reichweite eines Speichers', () => {
   assert.ok(E.distKm(b.pos, far) > 1.1); no(E.command(w, p, 'unit', { id, k: 'solar', list: [far] }), /Strommasten/); const c = P.cash, r = ok(E.command(w, p, 'mast', { id, pos: [12.217, 53.3] })); assert.ok(r.n > 10 && Math.abs(c - P.cash - r.cost) < 0.01);
   ok(E.command(w, p, 'unit', { id, k: 'solar', list: [far] })); no(E.command(w, p, 'mast', { id, pos: [12.3, 53.3] }), /zu weit/); for (let i = 0; i < 3; i++) E.command(w, p, 'undoMast', { id }); assert.ok(b.poles.length >= r.n - 3 && E.wired(b, far)); assert.ok(E.view(w, p).world.buildings.find((x) => x.id === id).poles.length);
 });
+
+test('Gebäude überlappen nicht: Firmen, Anlagen, Masten und Großlager halten Platz', () => {
+  const w = { buildings: { a: { id: 'a', type: 'lager', pos: [10, 50], level: 1, units: [['solar', 10.002, 50]], poles: [[10.003, 50]] }, h: { id: 'h', type: 'kiosk', pos: [10.01, 50], level: 1, house: {} } }, depots: { d: { set: true, pos: [10, 50.002], yaw: Math.PI / 4, k: 1 } } };
+  const m = (x, y) => [10 + x / (111320 * Math.cos(50 * Math.PI / 180)), 50 + y / 110540];
+  assert.match(E.taken(w, 'eiswagen', m(28, 0)), /Firma/); assert.equal(E.taken(w, 'eiswagen', m(35, 0)), ''); assert.equal(E.taken(w, 'eiswagen', m(28, 0), 'a'), '');
+  assert.match(E.taken(w, 'lager', m(50, 30)), /Firma/); assert.equal(E.taken(w, 'lager', m(56, 0)), ''); assert.match(E.taken(w, 'brunnen', [10.002, 50]), /Solarpanels/); assert.match(E.taken(w, 'brunnen', [10.003, 50]), /Strommast/);
+  assert.match(E.taken(w, 'brunnen', m(20, 221 + 20)), /Großlager/); assert.equal(E.taken(w, 'brunnen', m(33, 221 + 33)), ''); assert.equal(E.taken(w, 'brunnen', [10.01, 50]), '');      // Häuser prüft die Karte
+  for (const k in E.TYPES) if (!(E.TYPES[k].sell && !E.TYPES[k].mobile) && !E.TYPES[k].rent) assert.ok(E.SPACE[k], k + ' ohne Maße'); for (const k in E.UNITS) assert.ok(E.SPACE[k], k);
+});

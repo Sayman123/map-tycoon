@@ -58,6 +58,17 @@ const Cargo = (() => {
     }
     return null;
   }
+  /** Häuser, Wasser, Straßen und Gleise rund um einen Ort, in Metern von diesem Ort aus. Für die Vorschau beim Bauen. */
+  let plain = { key: '' };
+  function ground(pos, R) {
+    const m = merc(pos), k = 1 / (40075016.7 * Math.cos(pos[1] * Math.PI / 180)), S = 90 * k, key = [Math.floor(m[0] / S), Math.floor(m[1] / S), tiles.size, Math.ceil(R / 20)].join();
+    if (plain.key !== key) {                 // Vorauswahl für ein Feld von 90 m, solange sich die Maus darin bewegt
+      const reach = (R + 20) * k, x0 = Math.floor(m[0] / S) * S - reach, x1 = x0 + S + 2 * reach, y0 = Math.floor(m[1] / S) * S - reach, y1 = y0 + S + 2 * reach, near = around(pos, 0.25), box = (pts) => { let a = 9, b = 9, c = -9, e = -9; for (const p of pts) { if (p[0] < a) a = p[0]; if (p[0] > c) c = p[0]; if (p[1] < b) b = p[1]; if (p[1] > e) e = p[1]; } return a < x1 && c > x0 && b < y1 && e > y0; };
+      plain = { key, solid: near.flatMap((t) => t.houses.filter(box).map((r) => ['haus', r]).concat(t.water.filter(box).map((r) => ['wasser', r]))), lines: near.flatMap((t) => t.lines.filter((l) => l.cls !== 'path' && l.cls !== 'pedestrian' && !/^tunnel/.test(l.level)).map((l) => ['strasse', l, Traffic.width(l) / 2]).concat(t.rails.map((l) => ['gleis', l, 1.8]))).filter((l) => box(l[1].pts)) };
+    }
+    const go = (list) => { const r = list.map((p) => [(p[0] - m[0]) / k, (m[1] - p[1]) / k]), o = { a: 1e9, b: 1e9, c: -1e9, e: -1e9 }; for (const p of r) { o.a = Math.min(o.a, p[0]); o.b = Math.min(o.b, p[1]); o.c = Math.max(o.c, p[0]); o.e = Math.max(o.e, p[1]); } return [r, o]; };
+    return { solid: plain.solid.map(([kind, r]) => { const [q, o] = go(r); return Object.assign(o, { kind, r: q }); }), lines: plain.lines.map(([kind, l, half]) => { const [q, o] = go(l.pts); return Object.assign(o, { kind, pts: q, half }); }) };
+  }
   let looking = false;
   async function settle() {
     if (looking || !world || !Life.anchor || !act) return; const mineB = world.buildings.filter((b) => b.owner === me && E.needsGoods(E.TYPES[b.type]) && tiles.has(tileOf(b.pos)));
@@ -174,6 +185,6 @@ const Cargo = (() => {
   }
 
   function setWorld(w, id) { world = w; me = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; }); }
-  function start(m) { map = m; const look = () => { read(); settle(); }; map.on('idle', look); setInterval(look, 1500); }
-  return { roads, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
+  function start(m) { map = m; let news = true; map.on('data', (e) => { if (e.sourceId === 'osm' && e.tile) news = true; }); map.on('moveend', () => { news = true; }); setInterval(() => { if (map.isMoving()) return; if (news && map.isSourceLoaded('osm')) { news = false; read(); } settle(); }, 700); }
+  return { ground, roads, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
 })();

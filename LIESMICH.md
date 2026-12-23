@@ -15,7 +15,7 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 
 ## Aufbau
 - `public/engine.js`: alle Spielregeln, Preise und Firmen. Läuft im Server und im Solo-Spiel.
-- `public/map.js`: Weltkarte. `public/models.js`: 3D-Modelle von Fahrzeugen, Menschen und Anlagen. `public/buildings.js`: 3D-Modelle der Firmen. `public/sky.js`: Tag, Nacht und Wetter. `public/facade.js`: Fenster an Häusern. `public/cargo.js`: Großlager und LKW-Fahrten. `public/power.js`: Strommasten, Kabel und Lichtpunkte. `public/traffic.js`: Autos und Fußgänger (ohne Grafik, testbar). `public/kinds.js`: erkennt Wohnhäuser, Firmen und öffentliche Gebäude. `public/life.js`: zeichnet alles in die Karte. `public/ui.js`: Oberfläche.
+- `public/map.js`: Weltkarte. `public/models.js`: 3D-Modelle von Fahrzeugen, Menschen und Anlagen. `public/buildings.js`: 3D-Modelle der Firmen. `public/sky.js`: Tag, Nacht und Wetter. `public/facade.js`: Fenster an Häusern. `public/cargo.js`: Großlager und LKW-Fahrten. `public/power.js`: Strommasten, Kabel und Lichtpunkte. `public/traffic.js`: Autos und Fußgänger (ohne Grafik, testbar). `public/kinds.js`: erkennt Wohnhäuser, Firmen und öffentliche Gebäude. `public/plan.js`: Vorschau beim Bauen (grüne und rote Felder). `public/life.js`: zeichnet alles in die Karte. `public/ui.js`: Oberfläche.
 - `server.js`: Mehrspieler-Server ohne weitere Pakete. Rechnet alles selbst, der Browser schickt nur Befehle.
 - `app/`: Desktop-App und Icon. Bauen mit `tools/build-app.mjs` und `tools/installer.nsi`.
 - `test/`: Tests der Spielregeln, Start mit `npm test`.

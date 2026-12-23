@@ -212,6 +212,35 @@
   /** Mindestabstand zweier Anlagen: große Windräder halten auch von kleineren mehr Abstand. */
   const unitGap = (a, b) => (UNITS[a].kind === 'wind' && UNITS[b].kind === 'wind' ? (UNITS[a].gap + UNITS[b].gap) / 2 : Math.min(UNITS[a].gap, UNITS[b].gap));
   const unitsNear = (buildings, b) => buildings.filter((o) => o.units && Math.abs(o.pos[1] - b.pos[1]) < 0.05).flatMap((o) => o.units);
+  /** Halbe Breite und Tiefe in Metern auf dem Boden. Gebäude in echten Häusern brauchen keinen eigenen Platz. */
+  const SPACE = { eiswagen: [5, 3], materialstand: [8.6, 4], bauernhof: [34, 29.1], milchhof: [34, 29.1], forst: [33.6, 28], baumwollfeld: [34, 29.1], kautschukplantage: [31, 28], mine: [33, 25], stromspeicher: [13, 8.5], ladepark: [10.8, 7.5], brunnen: [3.1, 3.1], wasserwerk: [33, 23], lager: [26.6, 20], solar: [3, 1.6], solar2: [4, 1.9], solar3: [4, 2.2], wind1: [2, 2], wind: [4, 4], wind3: [5, 5], mast: [1.2, 1.2], eisfabrik: [33.9, 22], weberei: [33.9, 22], lebensmittelfabrik: [33.9, 22], stahlwerk: [33.9, 22], sneakerfabrik: [33.9, 22], moebelfabrik: [33.9, 22] }, GAP = 2;
+  const spaceOf = (type, level) => (SPACE[type] || [3, 3]).map((v) => v * (SPACE[type] && !UNITS[type] && type !== 'mast' ? 1 + ((level || 1) - 1) * 0.08 : 1));
+  const metresTo = (a, b) => [(b[0] - a[0]) * 111320 * Math.cos(a[1] * Math.PI / 180), (b[1] - a[1]) * 110540];
+  /** Alles vom Spiel Gebaute rund um einen Ort: [x, y, halbe Breite, halbe Tiefe, Drehung, Art] in Metern. skip = Firma, die nicht zählt. */
+  function plots(world, pos, reach, skip) {
+    const out = [], add = (p, [w, d], yaw, kind) => { if (Math.abs(p[1] - pos[1]) > 0.01) return; const [x, y] = metresTo(pos, p); if (Math.abs(x) < reach + w && Math.abs(y) < reach + d) out.push([x, y, w, d, yaw, kind]); };
+    for (const b of Object.values(world.buildings)) {
+      if (b.id !== skip && !b.house) add(b.pos, spaceOf(b.type, b.level), 0, 'firma');
+      for (const u of b.units || []) add([u[1], u[2]], spaceOf(u[0]), 0, 'anlage'); for (const p of b.poles || []) add(p, spaceOf('mast'), 0, 'mast');
+    }
+    for (const d of Object.values(world.depots || {})) if (d.set) add(d.pos, [29.4 * d.k, 21 * d.k], d.yaw, 'lager');
+    return out;
+  }
+  /** Überschneidet ein gerades Rechteck (x, y, halbe Breite, halbe Tiefe) diesen Bauplatz? */
+  function covers(q, x, y, w, d, gap) {
+    const s = Math.sin(q[4]), c = Math.cos(q[4]), dx = q[0] - x, dy = q[1] - y, as = Math.abs(s), ac = Math.abs(c), g = gap || 0;
+    return Math.abs(dx) < w + q[2] * ac + q[3] * as + g && Math.abs(dy) < d + q[2] * as + q[3] * ac + g && Math.abs(dx * c + dy * s) < q[2] + w * ac + d * as + g && Math.abs(dy * c - dx * s) < q[3] + w * as + d * ac + g;
+  }
+  const TAKEN = { firma: 'Hier steht schon eine Firma.', anlage: 'Hier stehen schon Solarpanels oder Windräder.', mast: 'Hier steht ein Strommast.', lager: 'Hier steht ein Großlager.' };
+  /** Warum hier kein Platz ist, oder leer. */
+  function taken(world, type, pos, skip, level) { const [w, d] = spaceOf(type, level), q = plots(world, pos, Math.max(w, d) + GAP, skip).find((p) => covers(p, 0, 0, w, d, GAP)); return q ? TAKEN[q[5]] : ''; }
+  /** Warum diese Anlage hier nicht stehen kann, oder leer. fresh = Anlagen derselben Reihe. */
+  function unitWhy(world, b, k, q, fresh) {
+    if (!wired(b, q)) return 'Hier kommt der Strom nicht zum Speicher. Zieh zuerst mit Strommasten eine Leitung hierher.';
+    if (!siteInfo(q).land) return 'Hier ist Wasser. Such dir einen Platz an Land.';
+    if (unitsNear(Object.values(world.buildings), b).concat(fresh || []).some((x) => distKm([x[1], x[2]], q) * 1000 < unitGap(k, x[0]))) return 'Hier ist kein Platz mehr. ' + (UNITS[k].kind === 'wind' ? 'Windräder brauchen Abstand zueinander.' : 'Geh ein Stück weiter.');
+    const [w, d] = spaceOf(k), p = plots(world, q, w + d, null).find((o) => o[5] !== 'anlage' && covers(o, 0, 0, w, d, 0)); return p ? TAKEN[p[5]] : '';
+  }
   /** Welche Anlagen der Art k sich mit diesem Geld auf die nächste Stufe bringen lassen. tight = zu wenig Abstand. */
   function upgradePlan(buildings, b, k, cash) {
     const to = UNITS[k].next, each = unitCost(b, to) - unitCost(b, k), all = unitsNear(buildings, b), grown = new Set(), plan = { to, each, list: [], tight: 0, count: 0 };
@@ -226,7 +255,7 @@
   /** Welche Masten eine Leitung bis q braucht und was sie kostet. */
   function mastLine(b, q) {
     let from = b.pos, km = distKm(b.pos, q); for (const p of b.poles || []) { const d = distKm(p, q); if (d < km) { km = d; from = p; } } const n = Math.max(1, Math.ceil(km / MAST.step)), list = []; for (let i = 1; i <= n; i++) list.push([0, 1].map((k) => +(from[k] + (q[k] - from[k]) * i / n).toFixed(6)));
-    return { km, list, cost: n * mastCost(b) };
+    return { km, list, from, cost: n * mastCost(b) };
   }
   function climateFit(type, pos) {
     const c = TYPES[type].climate, lat = Math.abs(pos[1]);
@@ -725,14 +754,8 @@
       if (!Array.isArray(a.list) || !a.list.length || a.list.length > 10) fail('Ungültiger Ort.');
       const list = a.list.map(place);
       if (b.units.length + list.length > maxUnits(b)) fail('Mehr als ' + maxUnits(b) + ' passen nicht an diesen Speicher. Bau ihn aus.');
-      const taken = unitsNear(Object.values(w.buildings), b);
       const fresh = [];
-      for (const q of list) {
-        if (!wired(b, q)) fail('Hier kommt der Strom nicht zum Speicher. Zieh zuerst mit Strommasten eine Leitung hierher.');
-        if (distKm(q, b.pos) < 0.012 || taken.concat(fresh).some((x) => distKm([x[1], x[2]], q) * 1000 < unitGap(a.k, x[0]))) fail('Hier ist kein Platz mehr. Geh ein Stück weiter.');
-        fresh.push([a.k, +q[0].toFixed(6), +q[1].toFixed(6)]);
-      }
-      if (list.some((q) => !siteInfo(q).land)) fail('Hier ist Wasser. Such dir einen Platz an Land.');
+      for (const q of list) { const why = unitWhy(w, b, a.k, q, fresh); if (why) fail(why); fresh.push([a.k, +q[0].toFixed(6), +q[1].toFixed(6)]); }
       pay(p, unitCost(b, a.k) * list.length); b.units.push(...fresh); w.rev++;
       return { n: fresh.length };
     },
@@ -797,7 +820,7 @@
     start(w, p, a) {
       if (!p.starter) fail('Du hast dein Startgeschäft schon.');
       if (a.type !== 'eiswagen' && a.type !== 'materialstand') fail('Wähle Eiswagen oder Materialstand.');
-      const pos = place(a.pos), site = landSite(pos), b = addBuilding(w, p.id, a.type, pos, site);
+      const pos = place(a.pos), site = landSite(pos), why = taken(w, a.type, pos); if (why) fail(why + ' Geh ein Stück weiter.'); const b = addBuilding(w, p.id, a.type, pos, site);
       p.starter = false;
       for (const g in TYPES[a.type].sell) b.stock[g] = Math.floor(capacity(b, g) * 0.8);
       return { id: b.id };
@@ -826,7 +849,7 @@
         delete h.buyer; h.used = b.id; keep(w, h);
         return { id: b.id };
       }
-      for (const o of Object.values(w.buildings)) if (Math.abs(o.pos[1] - pos[1]) < 0.01 && distKm(o.pos, pos) < (t.sell ? 0.012 : 0.06)) fail('Hier steht schon eine Firma. Geh ein Stück weiter.');
+      const why = taken(w, a.type, pos); if (why) fail(why + ' Geh ein Stück weiter.');
       pay(p, buildCost(a.type, site));
       const b = addBuilding(w, p.id, a.type, pos, site);
       if (t.power === 'hub') b.units = [];
@@ -840,7 +863,7 @@
     move(w, p, a) {
       const b = mine(w, p, a.id);
       if (!TYPES[b.type].mobile) fail('Nur Wagen und Stände lassen sich umstellen.');
-      const pos = place(a.pos), s = landSite(pos), km = distKm(b.pos, pos);
+      const pos = place(a.pos), s = landSite(pos), km = distKm(b.pos, pos), why = taken(w, b.type, pos, b.id, b.level); if (why) fail(why + ' Geh ein Stück weiter.');
       pay(p, 20 + km * 0.3);
       Object.assign(b, { pos: [+pos[0].toFixed(6), +pos[1].toFixed(6)], city: s.city, country: s.country, demand: s.demand, wealth: s.wealth, wind: s.wind, name: TYPES[b.type].name + (s.city ? ' ' + s.city : '') });
       placeDepots(w, b); w.rev++;
@@ -1018,5 +1041,5 @@
     return v;
   }
 
-  return { sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, TRUCK, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
+  return { SPACE, spaceOf, plots, covers, taken, unitWhy, metresTo, sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, TRUCK, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
 });

@@ -239,7 +239,7 @@
     more() {
       return head('Mehr') + (game.solo ? '<h3>Allein spielen</h3><p>Dein Spielstand liegt in diesem Browser. Wenn du wiederkommst, werden bis zu 8 Stunden nachgerechnet.</p>' + (ui.sure ? '<div class="box"><p>Wirklich alles löschen? Das lässt sich nicht rückgängig machen.</p><div class="line"><button type="button" class="go" data-do="reset">Löschen</button><button type="button" data-do="unsure">Behalten</button></div></div>' : '<div class="wrap"><button type="button" data-do="sure">Neu anfangen</button></div>') :
         '<h3>Dein Spielcode</h3><p>Mit diesem Code spielst du auf einem anderen Gerät weiter. Gib ihn niemandem, er ist dein Passwort.</p><div class="line"><input id="myCode" readonly value="' + esc(game.code) + '" aria-label="Spielcode"><button type="button" data-do="copy">Kopieren</button></div><h3>Freunde einladen</h3><p>' + (invite.length ? 'Sie geben diese Adresse in der App unter „Einer Welt beitreten“ ein oder öffnen sie im Browser: <b style="user-select:all">' + invite.map(esc).join('</b> oder <b style="user-select:all">') + '</b>. Das geht im gleichen WLAN, solange Map-Tycoon bei dir offen ist.' : 'Schick ihnen die Adresse dieser Welt.') + '</p><div class="wrap"><button type="button" data-do="logout">Abmelden</button></div>') +
-        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Karte</h3>' + [['sky', 'Tag, Nacht und Wetter', Sky.on], ['life', 'Verkehr und Leute', Life.on], ['kinds', 'Hausfarben', GameMap.kindsOn], ['terrain', 'Berge in 3D', terrainOn]].map(([k, n, on]) => '<button type="button" class="toggle" role="switch" data-do="' + k + '" aria-checked="' + on + '"><span>' + n + '</span><i></i></button>').join('') + '<p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>';
+        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Karte</h3>' + [['sky', 'Tag, Nacht und Wetter', Sky.on], ['life', 'Verkehr und Leute', Life.on], ['kinds', 'Hausfarben', GameMap.kindsOn], ['terrain', 'Berge in 3D', terrainOn]].map(([k, n, on]) => '<button type="button" class="toggle" role="switch" data-do="' + k + '" aria-checked="' + on + '"><span>' + n + '</span><i></i></button>').join('') + '<p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>' + speed();
     },
   };
   let terrainOn = false, invite = [];
@@ -362,30 +362,59 @@
     return h + '</div>';
   }
 
+  /** Zeile unter „Mehr“: wie flüssig es läuft und auf welcher Grafikkarte. */
+  let card3d = '';
+  function speed() {
+    if (!card3d) try { const g = GameMap.map.painter.context.gl, x = g.getExtension('WEBGL_debug_renderer_info'); card3d = String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unbekannt').replace(/^ANGLE \([^,]*, /, '').replace(/ (Direct3D|\(0x).*$/, '').slice(0, 60); } catch (e) { card3d = 'unbekannt'; }
+    return '<h3>Leistung</h3><p>' + (Life.zoom < 15 || !Life.on ? 'Zoome in eine Stadt, dann siehst du hier die Bilder pro Sekunde.' : '<b>' + Life.fps + ' Bilder pro Sekunde</b>, Detailstufe ' + (Life.level + 1) + ' von 5.') + '</p><p class="sub">Grafikkarte: ' + esc(card3d) + '. Die Detailstufe passt sich von allein an.</p>';
+  }
+
   // ---------- Platzieren ----------
   const needsHouse = (t) => (t.sell && !t.mobile) || !!t.rent;
-  function openHouse(house, want) { open('house', { house, want, id: house.pos.join() }); GameMap.ghost({ pos: house.pos, color: '#ffc93c', house: { ring: house.ring, height: house.height } }); }
-  function startPlacing(type, mode, id, more) { if (booted) { GameMap.ghost(null); GameMap.range(null); } ui = { view: null }; placing = Object.assign({ type, mode, id }, more); document.body.classList.add('pick'); render(); }
-  function stopPlacing() { placing = null; document.body.classList.remove('pick'); $('placer').hidden = true; if (booted) { GameMap.ghost(null); GameMap.range(null); } }
+  function openHouse(house, want) { $('tip').hidden = true; open('house', { house, want, id: house.pos.join() }); GameMap.ghost({ color: '#ffc93c', house: { ring: house.ring, height: house.height } }); }
+  const clearPlan = () => { $('tip').hidden = true; mouse = null; if (booted) { GameMap.ghost(null); GameMap.range(null); Plan.show(null); } };
+  function startPlacing(type, mode, id, more) { clearPlan(); ui = { view: null }; placing = Object.assign({ type, mode, id }, more); document.body.classList.add('pick'); render(); }
+  function stopPlacing() { placing = null; document.body.classList.remove('pick'); $('placer').hidden = true; clearPlan(); }
   function placeUnits(b, k) { startPlacing('stromspeicher', 'unit', b.id, { k, row: 1 }); GameMap.reach(b); GameMap.fly(b.pos, E.UNITS[k].gap < 20 ? 16.6 : 15.2, 45); }
   function placeMasts(b) { startPlacing('stromspeicher', 'mast', b.id); GameMap.reach(b); GameMap.fly(b.pos, 15, 40); }
-  async function putMast(pos) {
-    const why = GameMap.blocked(pos); if (why) return toast(why + ' Such dir eine freie Fläche.', 'fehler');
-    const r = await act('mast', { id: placing.id, pos }); if (r.ok) { toast(r.n + (r.n === 1 ? ' Mast' : ' Masten') + ' gebaut, ' + eur(r.cost), 'geld'); if (placing) GameMap.reach(byId.get(placing.id)); render(); }
+  // Vorschau: folgt der Maus, bis man einen freien Platz antippt
+  let mouse = null, hovered = 0;
+  const HOVER = matchMedia('(hover:hover)').matches, solid = () => placing.mode !== 'build' || !needsHouse(TYPES[placing.type]);
+  /** Prüft den Ort für alles, was gerade platziert wird, und zeigt Felder und Modell. */
+  function preview(pos) {
+    const p = placing; Plan.frame(world, pos, p.mode === 'move' ? p.id : null);
+    if (p.mode === 'unit') {
+      const b = byId.get(p.id), list = Array.from({ length: p.row }, (_, i) => Plan.shift(pos, (i - (p.row - 1) / 2) * E.UNITS[p.k].step, 0));
+      const r = Plan.check(world, p.k, list, { rule: (q, before) => E.unitWhy(world, b, p.k, q, before.map((x) => [p.k, x.pos[0], x.pos[1]])) }); Plan.show(r); return r;
+    }
+    if (p.mode === 'mast') {
+      const b = byId.get(p.id), line = E.mastLine(full(b), pos), r = Plan.check(world, 'mast', line.list); if (line.km > E.MAST.far) { r.ok = false; r.why = 'Das ist zu weit auf einmal, höchstens 1,5 km.'; } else if (line.km < 0.015) { r.ok = false; r.why = 'Zu nah am letzten Mast.'; }
+      r.cost = line.cost; Plan.show(r, Plan.dots(line.from, pos)); return r;
+    }
+    const b = p.mode === 'move' && byId.get(p.id), r = Plan.check(world, p.type, [pos], b ? { skip: p.id, level: b.level } : {}); Plan.show(r); return r;
   }
-  async function putUnits(pos) {
-    const p = placing, kx = 1 / (111320 * Math.cos(pos[1] * Math.PI / 180)), list = Array.from({ length: p.row }, (_, i) => [pos[0] + (i - (p.row - 1) / 2) * E.UNITS[p.k].step * kx, pos[1]]);
-    for (const q of list) { const why = GameMap.blocked(q); if (why) return toast(why + ' Such dir eine freie Fläche.', 'fehler'); }
-    const r = await act('unit', { id: p.id, k: p.k, list }); if (r.ok) render();
+  function tip(point, text, kind) { const t = $('tip'); t.hidden = !text; if (!text) return; t.textContent = text; t.className = kind; t.style.transform = 'translate(' + Math.min(point.x + 18, innerWidth - t.offsetWidth - 10) + 'px,' + Math.max(8, point.y - 40) + 'px)'; }
+  /** Was man mit diesem echten Haus tun kann: [Farbe, Text, Art]. */
+  function houseHint(h) {
+    const k = houseState(h); if (k.used) return ['#e2362b', 'Hier ist schon eine Firma', 'bad']; if (k.kind === 'gesperrt') return ['#e2362b', 'Unverkäuflich', 'bad']; if (k.buyer && k.buyer !== S.me.id) return ['#e2362b', 'Wird gerade verkauft', 'bad'];
+    if (placing.type === 'mietshaus') return k.kind === 'gewerbe' ? ['#e2362b', 'Das ist kein Wohnhaus', 'bad'] : ['#2fbf62', 'Passt', 'ok'];
+    const n = k.kind === 'gewerbe' ? 0 : E.residents(k, E.siteInfo(h.pos)).length; return n ? ['#ffc93c', n === 1 ? 'Hier wohnt noch eine Familie' : 'Hier wohnen noch ' + n + ' Familien', 'warn'] : ['#2fbf62', 'Passt', 'ok'];
   }
+  function follow() {
+    hovered = 0; if (!placing || !mouse || !S || GameMap.map.isMoving()) return; const { point, pos } = mouse, near = GameMap.map.getZoom() >= Plan.NEAR;
+    if (!near) { Plan.show(null); GameMap.ghost(null); return tip(point, 'Klicke, um näher ranzugehen', ''); }
+    if (!solid()) { const h = GameMap.under(point, pos), k = h && houseHint(h); GameMap.ghost(h ? { house: { ring: h.ring, height: h.height }, color: k[0] } : null); return tip(point, h ? k[1] : 'Zeig auf ein Haus', h ? k[2] : ''); }
+    if (placing.pos) return; const r = preview(pos); tip(point, r.ok ? 'Passt' + (r.cost ? ', ' + eur(r.cost) : '') : r.why, r.ok ? 'ok' : 'bad');
+  }
+  function onHover(point, l) { if (!placing || !HOVER) return; if (!point) { mouse = null; $('tip').hidden = true; if (!placing.pos) Plan.show(null); return; } mouse = { point, pos: [l.lng, l.lat] }; if (!hovered) hovered = setTimeout(() => requestAnimationFrame(follow), 24); }
+  async function putMast(pos) { const r = await act('mast', { id: placing.id, pos }); if (r.ok) { toast(r.n + (r.n === 1 ? ' Mast' : ' Masten') + ' gebaut, ' + eur(r.cost), 'geld'); if (placing) GameMap.reach(byId.get(placing.id)); render(); follow(); } }
+  async function putUnits(list) { const r = await act('unit', { id: placing.id, k: placing.k, list }); if (r.ok) { render(); follow(); } }
   function setSpot(pos, house) {
-    if (placing.mode === 'unit') return putUnits(pos); if (placing.mode === 'mast') return putMast(pos);
-    if (placing.mode === 'build' && needsHouse(TYPES[placing.type])) { if (!house) return toast('Dafür brauchst du ein echtes Haus. Zoome nah ran und tippe eins an.', 'fehler'); return openHouse(house, placing.type); }
-    const t = TYPES[placing.type];
-    placing.house = null; placing.blocked = house ? 'Hier steht ein Haus.' : GameMap.clash(placing.type, pos);
-    placing.pos = placing.house ? placing.house.pos : pos; placing.site = E.siteInfo(placing.pos);
-    GameMap.ghost(placing.site.land ? { type: placing.type, pos: placing.pos, color: S.me.color, icon: t.icon, house: placing.house && { ring: placing.house.ring, height: placing.house.height } } : null);
-    render();
+    if (GameMap.map.getZoom() < Plan.NEAR) { if (!E.siteInfo(pos).land) return toast('Hier ist Wasser. Such dir einen Platz an Land.', 'fehler'); return GameMap.fly(pos, 17, 45); }
+    if (!solid()) { if (!house) return toast('Dafür brauchst du ein echtes Haus. Tippe eins an.', 'fehler'); return openHouse(house, placing.type); }
+    const r = preview(pos); if (!r.ok && (HOVER || placing.mode === 'unit' || placing.mode === 'mast')) { placing.pos = placing.site = null; render(); return toast(r.why, 'fehler'); }
+    if (placing.mode === 'unit') return putUnits(r.items.map((x) => x.pos)); if (placing.mode === 'mast') return putMast(pos);
+    placing.pos = pos; placing.blocked = r.why; placing.site = E.siteInfo(pos); $('tip').hidden = true; render();
   }
   function renderPlacer() {
     $('placer').hidden = !placing; if (!placing) return;
@@ -398,17 +427,16 @@
       const b = byId.get(p.id), u = E.UNITS[p.k], n = (b.units || []).filter((x) => x[0] === p.k).length;
       return paint($('placer'), '<div class="row"><img src="' + Models.picture(p.k, S.me.color) + '" alt="" width="64" height="64"><div><b>' + u.name + ' aufstellen</b><br><span class="sub">Tippe auf freie Felder in der roten Linie um ' + esc(b.name) + '. ' + n + (n === 1 ? ' steht' : ' stehen') + ' schon, eins kostet ' + eur(E.unitCost(full(b), p.k)) + '.</span></div></div><div class="wrap">' + [1, 5].slice(0, u.gap < 20 ? 2 : 1).map((r) => '<button type="button" data-do="unitRow" data-r="' + r + '" aria-pressed="' + (p.row === r) + '">' + (r === 1 ? 'Einzeln' : 'Reihe mit 5') + '</button>').join('') + '<button type="button" data-do="undoUnit"' + ((b.units || []).length ? '' : ' disabled') + '>Rückgängig</button><button type="button" class="go" data-do="unitsDone">Fertig</button></div>', 'pu');
     }
-    let h = '<div class="row">' + badge(t.icon, S.me.color) + '<div><b>' + (p.mode === 'move' ? t.name + ' umstellen' : t.name) + '</b><br><span class="sub">' + (!s ? p.then ? 'Zuerst brauchst du einen Speicher. Tippe auf ein freies Feld, danach stellst du ringsum ' + E.UNITS[p.then].many + ' auf.' : needsHouse(t) ? 'Tippe auf ein echtes Haus. Zoome dafür nah ran.' : 'Tippe auf die Karte. Zoome nah ran, um den genauen Platz zu wählen.' : esc(s.land ? (s.city ? s.city + ', ' : '') + s.countryName : 'Hier ist Wasser. Such dir einen Platz an Land.')) + '</span></div><button type="button" class="x" data-do="stop" aria-label="Abbrechen">' + icon('x') + '</button></div>';
+    let h = '<div class="row">' + badge(t.icon, S.me.color) + '<div><b>' + (p.mode === 'move' ? t.name + ' umstellen' : t.name) + '</b><br><span class="sub">' + (!s ? p.then ? 'Zuerst brauchst du einen Speicher. Such dir ein freies Feld, danach stellst du ringsum ' + E.UNITS[p.then].many + ' auf.' : needsHouse(t) ? 'Tippe auf ein echtes Haus. Zoome dafür nah ran.' : 'Such dir einen freien Platz. Grüne Felder passen, auf roten steht schon etwas.' : esc(s.land ? (s.city ? s.city + ', ' : '') + s.countryName : 'Hier ist Wasser. Such dir einen Platz an Land.')) + '</span></div><button type="button" class="x" data-do="stop" aria-label="Abbrechen">' + icon('x') + '</button></div>';
     if (s && s.land) {
-      const cost = p.mode === 'build' ? E.buildCost(p.type, s, p.house && p.house.size) : p.mode === 'move' ? 20 + E.distKm(byId.get(p.id).pos, p.pos) * 0.3 : 0, f = [];
+      const cost = p.mode === 'build' ? E.buildCost(p.type, s) : p.mode === 'move' ? 20 + E.distKm(byId.get(p.id).pos, p.pos) * 0.3 : 0, f = [];
       if (t.sell || p.type === 'stromspeicher' || p.type === 'brunnen' || p.type === 'wasserwerk') f.push(['Kundschaft', '×' + nf(s.demand, 2), s.demand > 1 ? 'ok' : s.demand < 0.5 ? 'bad' : '']);
       f.push(['Boden', '×' + nf(s.ground, 2), '']);
       if (t.power === 'hub') f.push(['Wind', nf(s.wind * 100) + ' %', s.wind > 0.8 ? 'ok' : '']);
       if (t.power === 'hub') { const a = Array.from({ length: 24 }, (_, i) => E.sunAt(p.pos, S.now + i * E.DAY_MS / 24)).reduce((x, y) => x + y) / 24; f.push(['Sonne im Tagesschnitt', nf(a * 100) + ' %', a > 0.22 ? 'ok' : a < 0.1 ? 'bad' : '']); }
       if (t.climate) { const good = E.climateFit(p.type, p.pos) === 1; f.push(['Klima', good ? 'passt' : 'schlecht, nur 30 % Ertrag', good ? 'ok' : 'bad']); }
-      if (p.blocked) f.push(['Achtung:', p.blocked + ' Auf freier Fläche sieht deine Firma besser aus.', 'bad']);
-      if (p.house) f.push(['Echtes Gebäude', 'Leistung ×' + nf(p.house.size, 2), 'ok']);
-      h += '<div class="facts">' + f.map(([a, b, c]) => '<span>' + a + ' <b class="' + c + '">' + b + '</b></span>').join('') + '</div><button type="button" class="go" data-do="confirm"' + (cost > S.me.cash ? ' disabled' : '') + '>' + (p.mode === 'start' ? 'Hier starten, kostenlos' : (p.mode === 'move' ? 'Hierhin umstellen, ' : 'Hier bauen, ') + eur(Math.ceil(cost))) + '</button>' + (cost > S.me.cash ? ' <span class="bad">Dir fehlen ' + eur(Math.ceil(cost - S.me.cash)) + '.</span>' : '');
+      f.push(p.blocked ? ['Platz', p.blocked, 'bad'] : ['Platz', 'frei', 'ok']);
+      h += '<div class="facts">' + f.map(([a, b, c]) => '<span>' + a + ' <b class="' + c + '">' + b + '</b></span>').join('') + '</div><button type="button" class="go" data-do="confirm"' + (cost > S.me.cash || p.blocked ? ' disabled' : '') + '>' + (p.mode === 'start' ? 'Hier starten, kostenlos' : (p.mode === 'move' ? 'Hierhin umstellen, ' : 'Hier bauen, ') + eur(Math.ceil(cost))) + '</button>' + (cost > S.me.cash ? ' <span class="bad">Dir fehlen ' + eur(Math.ceil(cost - S.me.cash)) + '.</span>' : '');
     } else if (!s && p.mode === 'start') h += '<div class="wrap">' + ['eiswagen', 'materialstand'].map((k) => '<button type="button" class="' + (p.type === k ? 'go' : '') + '" data-do="starter" data-t="' + k + '">' + icon(TYPES[k].icon) + ' ' + TYPES[k].name + '</button>').join('') + '</div>';
     paint($('placer'), h, 'p' + p.mode);
   }
@@ -422,7 +450,7 @@
   // ---------- Klicks ----------
   const DO = {
     open: (d) => (ui.view === d.v ? close() || render() : open(d.v)), close: () => { close(); render(); }, stop: () => { stopPlacing(); render(); if (S.me.starter) startPlacing('eiswagen', 'start'); },
-    pick: (d) => startPlacing(d.t, 'build'), starter: (d) => { placing.type = d.t; render(); },
+    pick: (d) => startPlacing(d.t, 'build'), starter: (d) => { placing.type = d.t; if (placing.pos) setSpot(placing.pos); render(); },
     async houseType(d) { const h = ui.house, r = await act('build', { type: d.t, pos: h.pos, house: h.house }); if (!r.ok) return; GameMap.ghost(null); open('firm', { id: r.id }); GameMap.fly(h.pos, 18, 58, Life.facing(h)); const own = byId.get(r.id); toast(TYPES[d.t].staff && !(own && own.my && (own.my.staff || []).length) ? 'Das Haus gehört dir. Stell jetzt Personal ein.' : 'Das Haus gehört dir.', 'ziel'); },
     tab: (d) => { ui.tab = d.v; render(); },
     async outAll() { const h = ui.house, r = await act('buyOut', { pos: h.pos, house: h.house, i: 'all' }); if (r.ok) { Life.leave(h, r.gone); toast(r.gone + (r.gone === 1 ? ' Familie zieht' : ' Familien ziehen') + ' aus.', 'geld'); } },
@@ -439,7 +467,7 @@
     life: () => { Life.on = !Life.on; render(); },
     goto: (d) => { const b = byId.get(d.id); open('firm', { id: d.id }); GameMap.fly(b.pos, b.house ? 17.8 : 17.4, 55, b.house && Life.facing({ pos: b.pos, ring: b.house.ring }) || undefined); },
     async confirm() {
-      const p = placing, cmd = p.mode, args = p.mode === 'move' ? { id: p.id, pos: p.pos } : { type: p.type, pos: p.pos, house: p.house ? p.house.house : undefined };
+      const p = placing, cmd = p.mode, args = p.mode === 'move' ? { id: p.id, pos: p.pos } : { type: p.type, pos: p.pos };
       const r = await act(cmd, args); if (!r.ok) return;
       if (p.then) { placeUnits(byId.get(r.id), p.then); return toast('Der Speicher steht. Jetzt kommen die ' + E.UNITS[p.then].many + '.', 'ziel'); }
       open('firm', { id: r.id || p.id }); GameMap.fly(p.pos, Math.max(17.6, GameMap.map.getZoom()));
@@ -519,7 +547,7 @@
     $('codeBox').hidden = !server;
     $('hint').textContent = server ? 'Mehrspieler-Welt: Alle hier spielen auf derselben Karte.' : desktop ? '' : 'Du spielst allein in diesem Browser. Für Mehrspieler die Datei „Mehrspieler starten“ öffnen.';
     Cargo.act = (c, a) => game.cmd ? game.cmd(c, a) : act(c, a);
-    await GameMap.init({ onPick, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
+    await GameMap.init({ onPick, onHover, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
     booted = true; Sky.on = store.get('himmel') !== 'aus'; GameMap.idle(true); GameMap.map.on('zoomend', legend);
     loaded();
     const play = async () => { if (await game.resume()) return; $('where').hidden = true; $('newFirm').hidden = false; $('name').focus({ preventScroll: true }); };

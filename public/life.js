@@ -53,12 +53,18 @@ const Life = (() => {
   }
 
   // ---------- Flüssigkeit: passt Menge und Schärfe an den Rechner an ----------
-  const LEVELS = [{ cars: 60, people: 110, dpr: 1 }, { cars: 110, people: 220, dpr: 1.25 }, { cars: 180, people: 360, dpr: 1.5 }, { cars: 240, people: 480, dpr: 2 }];
-  let level = 2, frame = 16, calm = 0, ups = 0, fixed = false;
+  const LEVELS = [{ cars: 40, people: 70, dpr: 0.75, km: 0.4 }, { cars: 70, people: 130, dpr: 1, km: 0.55 }, { cars: 110, people: 220, dpr: 1.25, km: 0.75 }, { cars: 180, people: 360, dpr: 1.5, km: 0.75 }, { cars: 240, people: 480, dpr: 2, km: 0.75 }];
+  const keep = (v) => { try { if (v === undefined) { const n = parseInt(localStorage.getItem('mt.stufe'), 10); return n >= 0 && n < LEVELS.length ? n : 2; } localStorage.setItem('mt.stufe', v); } catch (e) { /* privat */ } return 2; };
+  let level = keep(), frame = 16, calm = 0, top = 4, topAt = 0, fixed = false, drawn = 0, asked = 0;
+  /** Unter 48 Bildern pro Sekunde geht es eine Stufe runter. Hoch geht es erst nach 15 ruhigen Sekunden, und nicht gleich wieder auf eine Stufe, die zu viel war. */
   function pace(ms) {
-    if (ms > 400 || fixed) return; frame += (ms - frame) * 0.04; calm += ms;
-    if (calm < 2500) return;
-    if (frame > 25 && level > 0) { level--; ups++; calm = 0; frame = 18; sharp(); } else if (frame < 18.5 && level < 3 && ups < 2 && calm > 12000) { level++; ups++; calm = 0; sharp(); }
+    if (ms > 400 || !document.hasFocus()) return; frame += (ms - frame) * 0.04; calm += ms; if (calm < 2500 || fixed) return; const now = performance.now();
+    if (frame > 21 && level > 0) { top = level - 1; topAt = now; change(top); } else if (frame < 18.6 && level < LEVELS.length - 1 && calm > 15000) { if (level >= top && now - topAt < 180000) return; top = Math.max(top, level + 1); change(level + 1); }
+  }
+  function change(v) { level = v; calm = 0; frame = 17; keep(v); sharp(); }
+  /** Nächstes Bild anfordern: höchstens etwa 60 pro Sekunde, auch an schnelleren Bildschirmen, und nur 15, wenn das Fenster im Hintergrund liegt. */
+  function later() {
+    if (asked) return; asked = requestAnimationFrame(function wait() { if (performance.now() - drawn < (document.hasFocus() ? 12.4 : 62)) { asked = requestAnimationFrame(wait); return; } asked = 0; map.triggerRepaint(); });
   }
   function sharp() { const r = Math.min(devicePixelRatio || 1, LEVELS[level].dpr); if (Math.abs(map.getPixelRatio() - r) > 0.01) map.setPixelRatio(r); }
 
@@ -83,7 +89,7 @@ const Life = (() => {
       for (const k in make) ready(k, make[k]);
     },
     render(g, args) {
-      zoom = map.getZoom(); if (!anchor || zoom < MINZ) return;
+      drawn = performance.now(); zoom = map.getZoom(); if (!anchor || zoom < MINZ) return;
       const now = performance.now(), ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; spin = (spin + dt * 1.3) % (TAU * 10);
       const live = on && zoom >= CARZ; Cargo.step(dt, live); if (live) { pace(ms); try { step(dt); } catch (e) { console.warn('Verkehr neu gestartet:', e); sim = new Traffic.Sim(); sig = ''; full = false; } collect(); }
       if (now - turned > 1000) follow();
@@ -92,12 +98,12 @@ const Life = (() => {
       const sky = Sky.state; g.useProgram(prog); g.uniformMatrix4fv(loc.m, false, m); g.uniform3fv(loc.tint, Sky.on ? sky.tint : [1, 1, 1]); g.uniform1f(loc.night, sky.night); g.uniform1f(loc.glow, 1); g.disable(g.CULL_FACE);
       if (live && zoom > 15.4) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); if (marks && marks.count) draw(marks, marks.one); for (const k of ['carShadow', 'lkwShadow', 'manShadow']) if (moving[k]) draw(meshes[k], moving[k]); if (sky.night > 0.05) { if (lights.n) draw(meshes.lampLight, lights); if (doorLights.n) draw(meshes.lampLight, doorLights); if (moving.beamLight) draw(meshes.beamLight, moving.beamLight); } g.depthMask(true); }
       if (zoom > WINZ && Facade.count) { Facade.draw(m, sky.tint, sky.night, clock); g.useProgram(prog); }
-      g.disable(g.BLEND); for (const k in statics) if (statics[k].n) draw(ready(k), statics[k]); if (ghosts && ghosts.n) draw(ready(ghosts.k), ghosts);
+      g.disable(g.BLEND); for (const k in statics) if (statics[k].n) draw(ready(k), statics[k]); if (plans) drawPlan(g, m, Sky.on ? sky.tint : [1, 1, 1]);
       if (live && zoom > 15.4 && lamps.n) draw(meshes.lamp, lamps); g.uniform1f(loc.glow, 0);
       if (live) for (const k in moving) if (!/Shadow$|Light$/.test(k)) draw(meshes[k], moving[k]);
       if (wires && wires.count && zoom > 14.6) draw(wires, wires.one); g.enable(g.BLEND);
       if (live && zoom > 15) { sparks.n = 0; sparks.dirty = true; Power.flow(clock + now - clockAt, dt, local(map.getCenter()), 500 * 2 ** Math.max(0, 16.5 - zoom), (x, y, z, s, c) => sparks.add(x, y, z, 0, s * clamp(1.5 + (17.5 - zoom) * 0.7, 1, 3.6), 0, c), (k) => meshes[k].pivot || 10); if (sparks.n) { g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); draw(meshes.spark, sparks); g.depthMask(true); } }
-      g.bindVertexArray(null); if (active()) map.triggerRepaint();
+      g.bindVertexArray(null); if (active()) later();
     },
   };
 
@@ -121,17 +127,29 @@ const Life = (() => {
     for (let y = y0 + 1.8; y < y1 - 1.4; y += 2.7) for (let x = x0 + 1.9; x < x1 - 1.5; x += 2.75) if (free(x, y)) all.push([x * c - y * s, x * s + y * c, yaw]);
     const max = E.roofPanels(b), k = Math.max(1, all.length / max); return all.filter((_, i) => Math.floor(i / k) !== Math.floor((i - 1) / k));
   }
-  let shops = [], ghosts = null, wires = null, clockAt = 0; const sparks = new Batch();
+  let shops = [], plans = null, wires = null, clockAt = 0; const sparks = new Batch();
   /** Kabel und Masten aller Stromspeicher in der Umgebung. */
   function cables() {
     const v = Power.place(world.buildings.filter((b) => b.units && ((b.units.length) || (b.poles || []).length) && local(b.pos).every((x) => Math.abs(x) < 5000)), local, lift, (x, y, z, yaw, b) => put(statics, 'mast').add(x, y, z, yaw, 1, 0, hex(b.owner === E.NPC ? GameMap.KIND.gewerbe : colors[b.owner] || '#d93a26')));
     if (wires) { gl.deleteVertexArray(wires.vao); gl.deleteBuffer(wires.vb); gl.deleteBuffer(wires.one.ib); } wires = mesh(v); wires.one = new Batch(); wires.one.add(0, 0, 0, 0, 1, 0, [1, 1, 1]);
   }
   const has = (t) => !!meshes[t] || !!Buildings.LIST[t];
-  /** Zeigt beim Platzieren das Gebäude schon an seinem Platz. o = null räumt es wieder weg. */
-  function ghost(o) {
-    ghosts = null; if (o && anchor && has(o.type)) { const p = local(o.pos), van = o.type === 'eiswagen'; ghosts = new Batch(); ghosts.k = o.type; ghosts.add(p[0], p[1], lift(o.pos), van ? Math.PI / 2 : 0, van ? 1.25 : 1, 0, hex(o.color)); }
+  /** Vorschau beim Bauen: Felder am Boden und getönte Modelle. o = null räumt sie weg. */
+  let flat = null; const single = new Batch();
+  function plan(o) {
+    plans = o && anchor ? { tiles: new Float32Array(o.tiles), fresh: true, first: o.first, models: o.models.filter((x) => has(x.type)).map((x) => { const p = local(x.pos), van = x.type === 'eiswagen'; return { k: x.type, tint: x.tint, at: [p[0], p[1], lift(x.pos), van ? Math.PI / 2 : x.pos[1] < 0 && E.UNITS[x.type] && E.UNITS[x.type].kind === 'solar' ? Math.PI : 0, van ? 1.25 : 1, 0, hex(x.color)] }; }) } : null;
     if (map) map.triggerRepaint();
+  }
+  function drawPlan(g, m, sky) {
+    if (!flat) {
+      const p = g.createProgram(); for (const [k, src] of [[g.VERTEX_SHADER, '#version 300 es\nin vec3 p; in vec4 k; uniform mat4 m; out vec4 c; void main(){ c=k; gl_Position=m*vec4(p,1.); }'], [g.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; in vec4 c; out vec4 o; void main(){ o=c; }']]) { const s = g.createShader(k); g.shaderSource(s, src); g.compileShader(s); g.attachShader(p, s); }
+      g.bindAttribLocation(p, 0, 'p'); g.bindAttribLocation(p, 1, 'k'); g.linkProgram(p); flat = { p, m: g.getUniformLocation(p, 'm'), vao: g.createVertexArray(), vb: g.createBuffer() };
+      g.bindVertexArray(flat.vao); g.bindBuffer(g.ARRAY_BUFFER, flat.vb); [[0, 3, 0], [1, 4, 12]].forEach(([i, n, off]) => { g.enableVertexAttribArray(i); g.vertexAttribPointer(i, n, g.FLOAT, false, 28, off); });
+    }
+    g.bindVertexArray(flat.vao); if (plans.fresh) { g.bindBuffer(g.ARRAY_BUFFER, flat.vb); g.bufferData(g.ARRAY_BUFFER, plans.tiles, g.DYNAMIC_DRAW); plans.fresh = false; }
+    g.useProgram(flat.p); g.uniformMatrix4fv(flat.m, false, m); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.disable(g.DEPTH_TEST); g.drawArrays(g.TRIANGLES, 0, plans.tiles.length / 7); g.enable(g.DEPTH_TEST);   // auch durch Häuser hindurch sichtbar
+    g.disable(g.BLEND); g.useProgram(prog); for (const x of plans.models) { single.n = 0; single.add(...x.at); g.uniform3fv(loc.tint, x.tint); draw(ready(x.k), single); }
+    g.bindVertexArray(flat.vao); g.useProgram(flat.p); g.enable(g.BLEND); g.depthMask(false); g.drawArrays(g.TRIANGLES, plans.first, plans.tiles.length / 7 - plans.first); g.depthMask(true); g.disable(g.BLEND); g.useProgram(prog); g.uniform3fv(loc.tint, sky);   // noch einmal über den Boden des Modells
   }
   function place() {
     for (const k in statics) { statics[k].n = 0; statics[k].dirty = true; } const old = new Map(shops.map((s) => [s.b.id, s])); shops = []; if (!world || !anchor) return;
@@ -184,8 +202,8 @@ const Life = (() => {
   /** Fenster für die Häuser rund um die Kartenmitte. */
   let seenWindows = '';
   function windows(force) {
-    if (!anchor || map.getZoom() < WINZ - 0.2) return; const c = map.getCenter(), key = [Math.round(c.lng * 400), Math.round(c.lat * 600), anchor.m[0], GameMap.houseRev].join(); if (key === seenWindows && !force) return; seenWindows = key;
-    Facade.build(GameMap.housesNear([c.lng, c.lat], 0.75).map((h) => ({ pts: h.ring.map(local), base: h.base, height: h.height, z: lift(h.pos), seed: h.seed, lit: h.lit, shop: h.shop, skip: h.skip }))); map.triggerRepaint();
+    if (!anchor || map.getZoom() < WINZ - 0.2) return; const c = map.getCenter(), key = [Math.round(c.lng * 400), Math.round(c.lat * 600), anchor.m[0], GameMap.houseRev, LEVELS[level].km].join(); if (key === seenWindows && !force) return; seenWindows = key;
+    Facade.build(GameMap.housesNear([c.lng, c.lat], LEVELS[level].km).map((h) => ({ pts: h.ring.map(local), base: h.base, height: h.height, z: lift(h.pos), seed: h.seed, lit: h.lit, shop: h.shop, skip: h.skip }))); map.triggerRepaint();
   }
   function paintMarks() {
     const v = [], c = hex('#ffffff'); for (const [x, y, dx, dy, half] of Traffic.zebras(sim.foot)) for (let o = -half + 0.45; o < half - 0.2; o += 0.95) { const p = (a, b) => [x + dx * a + dy * (o + b), y + dy * a - dx * (o + b), 0.012]; for (const q of [p(-1.3, -0.24), p(1.3, -0.24), p(1.3, 0.24), p(-1.3, -0.24), p(1.3, 0.24), p(-1.3, 0.24)]) v.push(...q, 0, 0, 1, ...c, 0); }
@@ -263,7 +281,7 @@ const Life = (() => {
   }
   function start(m) { Cargo.start(m); Sky.start(m, 'routes'); m.addLayer(layer, 'routes'); m.addLayer(Sky.drops, 'routes'); sharp(); m.on('moveend', look); setInterval(look, 700); }
   return {
-    set now(v) { clock = v; clockAt = performance.now(); Sky.now = v; }, get now() { return clock; }, local, merc: (x, y) => [(x - anchor.m[0]) / unit, -(y - anchor.m[1]) / unit], get anchor() { return anchor; }, get zoom() { return zoom; }, height: (x, y) => (hilly() ? height(x, y) : 0), door: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.door; }, out: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.out; }, clip, windows, start, setWorld, leave, facing, ghost, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
+    set now(v) { clock = v; clockAt = performance.now(); Sky.now = v; }, get now() { return clock; }, local, merc: (x, y) => [(x - anchor.m[0]) / unit, -(y - anchor.m[1]) / unit], get anchor() { return anchor; }, get zoom() { return zoom; }, height: (x, y) => (hilly() ? height(x, y) : 0), door: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.door; }, out: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.out; }, clip, windows, start, setWorld, leave, facing, plan, later, get fps() { return Math.round(1000 / Math.max(frame, 1)); }, get level() { return level; }, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
     get sim() { return sim; }, lngLat: (x, y) => new maplibregl.MercatorCoordinate(anchor.m[0] + x * unit, anchor.m[1] - y * unit).toLngLat().toArray(), set level(v) { level = v; fixed = true; sharp(); }, get stats() { return { cars: sim.cars.length, people: sim.walkers.length, goal, level, ms: +frame.toFixed(1), inside: sim.walkers.filter((p) => p.hidden).length, lanes: sim.lanes.length, foot: sim.foot ? sim.foot.links.length : 0, shops: shops.filter((s) => s.open).length, customers: sim.walkers.filter((p) => p.free).length }; },
   };
 })();

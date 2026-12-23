@@ -48,7 +48,7 @@ const GameMap = (() => {
         land: { type: 'geojson', data: landData(), attribution: 'Natural Earth' },
         labels: { type: 'geojson', data: labelData() },
         osm: { type: 'vector', url: TILES, attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Daten von <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
-        firms: { type: 'geojson', data: empty }, models: { type: 'geojson', data: empty }, ghost: { type: 'geojson', data: empty }, ghostPoint: { type: 'geojson', data: empty },
+        firms: { type: 'geojson', data: empty }, models: { type: 'geojson', data: empty }, ghost: { type: 'geojson', data: empty },
         kinds: { type: 'geojson', data: empty, maxzoom: 14, tolerance: 0, buffer: 8 }, shops: { type: 'geojson', data: empty },
         depots: { type: 'geojson', data: empty }, range: { type: 'geojson', data: empty }, routes: { type: 'geojson', data: empty }, ships: { type: 'geojson', data: empty },
       },
@@ -66,7 +66,7 @@ const GameMap = (() => {
         { id: 'borders', type: 'line', source: 'land', maxzoom: 6, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.5, 6, 1.6] } },
         { id: 'borders2', type: 'line', source: 'osm', 'source-layer': 'boundary', minzoom: 6, filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]], paint: { 'line-color': '#8b6f8f', 'line-width': 1.6 } },
         { id: 'streets', type: 'symbol', source: 'osm', 'source-layer': 'transportation_name', minzoom: 15, layout: { 'symbol-placement': 'line', 'symbol-spacing': 480, 'text-field': ['coalesce', ['get', 'name:de'], ['get', 'name']], 'text-font': FONT, 'text-size': 12 }, paint: { 'text-color': '#52697a', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
-        { id: 'houses', type: 'fill-extrusion', source: 'osm', 'source-layer': 'building', minzoom: 13.5, filter: ['!', ['has', 'hide_3d']], paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, '#fbf6ea', 40, '#efe3d0', 150, '#cfdbe4'], 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.95 } },
+        { id: 'houses', type: 'fill-extrusion', source: 'osm', 'source-layer': 'building', minzoom: 13.5, filter: ['!', ['has', 'hide_3d']], paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, '#fbf6ea', 40, '#efe3d0', 150, '#cfdbe4'], 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 1 } },
         { id: 'kinds', type: 'fill-extrusion', source: 'kinds', minzoom: 14.3, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 1 } },
         { id: 'ghost', type: 'fill-extrusion', source: 'ghost', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 0.75 } },
         { id: 'models', type: 'fill-extrusion', source: 'models', minzoom: 13, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'] } },
@@ -79,7 +79,6 @@ const GameMap = (() => {
         { id: 'firms', type: 'symbol', source: 'firms', layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 1, ['get', 's0'], 7, ['get', 's1'], 15, 1, 18, 0.75], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0, 0]], 17, ['literal', [0, -34]], 19, ['literal', [0, -130]], 20, ['literal', [0, -215]]], 'symbol-sort-key': ['get', 'k'], 'text-field': ['step', ['zoom'], '', 11, ['get', 'n']], 'text-font': FONT, 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true, 'text-max-width': 9 }, paint: { 'text-color': '#12324a', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
         { id: 'depots', type: 'symbol', source: 'depots', minzoom: 12.5, layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 12.5, 0.45, 16, 0.8], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0, 0]], 17, ['literal', [0, -40]], 19, ['literal', [0, -150]]], 'text-field': ['step', ['zoom'], '', 14.5, ['get', 'n']], 'text-font': FONT, 'text-size': 12.5, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true }, paint: { 'text-color': '#12324a', 'text-halo-color': '#fff', 'text-halo-width': 1.8 } },
         { id: 'ships', type: 'symbol', source: 'ships', layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-size': ['get', 's'] } },
-        { id: 'ghostPoint', type: 'symbol', source: 'ghostPoint', layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true } },
       ],
     };
   }
@@ -233,21 +232,9 @@ const GameMap = (() => {
     const raw = { ring, height: Number(f.properties.render_height) || 6 }, at = mid(ring);
     try { const fp = E.footprint(raw, at); return fp && { pos: at, house: raw, size: fp.size, area: fp.area, height: fp.height, ring: fp.ring }; } catch (e) { return null; }
   }
-  function ghost(o) {
-    map.getSource('ghost').setData(o ? fc(o.house ? [house(o.house, o.color)] : []) : empty); Life.ghost(o && !o.house && o.type ? o : null);
-    map.getSource('ghostPoint').setData(o && o.icon ? fc([{ type: 'Feature', properties: { icon: 'pin|' + o.icon + '|' + o.color }, geometry: { type: 'Point', coordinates: o.pos } }]) : empty);
-  }
+  /** Hebt ein echtes Haus farbig hervor. o = { house: { ring, height }, color } oder null. */
+  function ghost(o) { feed('ghost', o ? fc([house(o.house, o.color)]) : empty); }
 
-  /** Steht hier ein Haus, eine Straße oder Wasser? */
-  function blocked(pos) {
-    const p = map.project(pos), f = map.queryRenderedFeatures([[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]], { layers: ['houses', 'water', 'river', 'walkway', 'street', 'main', 'primary', 'motorway', 'rail'] })[0];
-    return !f ? '' : f.layer.id === 'houses' ? 'Hier steht ein Haus.' : f.layer.id === 'water' || f.layer.id === 'river' ? 'Hier ist Wasser.' : 'Hier ist eine Straße oder ein Gleis.';
-  }
-  /** Prüft die ganze Fläche eines Gebäudes. Leer = passt. */
-  function clash(type, pos) {
-    if (map.getZoom() < 15) return ''; const [w, d] = Buildings.half(type), kx = 1 / (111320 * Math.cos(pos[1] * Math.PI / 180)), ky = 1 / 110540, n = w > 8 ? 4 : 1;
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const why = blocked([pos[0] + (i / n * 2 - 1) * w * kx, pos[1] + (j / n * 2 - 1) * d * ky]); if (why) return why; } return '';
-  }
   /** Ein Tipp auf das Gebäude selbst zählt wie ein Tipp auf seinen Pin. */
   function touched(pos) {
     if (!world || map.getZoom() < 15) return null; const kx = 111320 * Math.cos(pos[1] * Math.PI / 180), on = (p, w, d) => Math.abs(pos[0] - p[0]) * kx < w && Math.abs(pos[1] - p[1]) * 110540 < d;
@@ -260,6 +247,7 @@ const GameMap = (() => {
     C.forEach(([c, r], i) => { let cur = null; for (let k = 0; k <= 72; k++) { const a = k / 36 * Math.PI, p = [c[0] + Math.cos(a) * r * kx, c[1] + Math.sin(a) * r * ky]; if (C.some(([q, s], j) => j !== i && Math.hypot((p[0] - q[0]) / kx, (p[1] - q[1]) / ky) < s - 0.001)) { cur = null; continue; } if (!cur) out.push(cur = []); cur.push(p); } });
     map.getSource('range').setData({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: out.filter((l) => l.length > 1) } });
   }
+  const under = (point, pos) => (map.getZoom() >= 13.5 ? knownHouse(point) || houseAt(point, pos) : null);
   function range(pos, km) {
     const kx = km / (111.32 * Math.cos((pos ? pos[1] : 0) * Math.PI / 180)), ky = km / 110.54;
     map.getSource('range').setData(pos ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: Array.from({ length: 65 }, (_, i) => [pos[0] + Math.cos(i / 32 * Math.PI) * kx, pos[1] + Math.sin(i / 32 * Math.PI) * ky]) } } : empty);
@@ -268,19 +256,20 @@ const GameMap = (() => {
   async function init(opts) {
     onPick = opts.onPick;
     await Promise.all(['500', '700'].map((w) => document.fonts.load(w + ' 16px Rubik').catch(() => {})));
-    map = new maplibregl.Map({ container: 'map', style: style(), center: [12, 30], zoom: innerWidth < 720 ? 1.1 : 2.1, minZoom: 0.8, maxZoom: 20, maxPitch: 75, attributionControl: { compact: true }, canvasContextAttributes: { antialias: true } });
+    map = new maplibregl.Map({ container: 'map', style: style(), center: [12, 30], zoom: innerWidth < 720 ? 1.1 : 2.1, minZoom: 0.8, maxZoom: 20, maxPitch: 75, attributionControl: { compact: true }, canvasContextAttributes: { antialias: devicePixelRatio < 1.75 && Life.level > 0, powerPreference: 'high-performance' }, fadeDuration: 150 });
     map.on('styleimagemissing', (e) => { if (e.id.includes('|')) drawIcon(e.id); });
     map.on('error', (e) => { if (e.sourceId === 'osm' || /openfreemap/.test(String(e.error && (e.error.url || e.error.message)))) { if (tilesOk) { tilesOk = false; opts.onTilesFail(); } } else console.warn('Karte:', e.error && e.error.message); });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
     map.on('click', (e) => {
       const pin = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['firms', 'depots'] }).sort((a, b) => (b.properties.k || 0) - (a.properties.k || 0))[0];
-      const l = e.lngLat.wrap(), pos = [l.lng, l.lat], house = map.getZoom() >= 13.5 ? knownHouse(e.point) || houseAt(e.point, pos) : null, hit = pin || !house && touched(pos);
+      const l = e.lngLat.wrap(), pos = [l.lng, l.lat], house = under(e.point, pos), hit = pin || !house && touched(pos);
       onPick({ pos, firm: hit && hit.layer.id === 'firms' && hit.properties.id, depot: hit && hit.layer.id === 'depots' && hit.properties.id, house });
     });
+    map.on('mousemove', (e) => { if (opts.onHover) opts.onHover(e.point, e.lngLat.wrap()); }); map.on('mouseout', () => { if (opts.onHover) opts.onHover(null); });
     map.on('mousemove', 'firms', () => { map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', 'firms', () => { map.getCanvas().style.cursor = ''; });
     await new Promise((r) => (map.isStyleLoaded() ? r() : map.once('style.load', r)));
-    moveShips.at = 0; Life.start(map); setInterval(moveShips, 100); map.on('moveend', fitRoads); map.on('idle', readKinds); setInterval(() => { readKinds(); }, 1200); setInterval(() => { if (map.getZoom() > 14.3) paintKinds(); }, 20000);
+    moveShips.at = 0; Life.start(map); setInterval(moveShips, 100); map.on('moveend', fitRoads); let news = true; map.on('data', (e) => { if (e.sourceId === 'osm' && e.tile) news = true; }); map.on('moveend', () => { news = true; }); setInterval(() => { if (news && !map.isMoving() && map.isSourceLoaded('osm')) { news = false; readKinds(); } }, 400); setInterval(() => { if (map.getZoom() > 14.3) paintKinds(); }, 20000);
     return map;
   }
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -294,5 +283,5 @@ const GameMap = (() => {
     if (on && !map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>' });
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.2 } : null);
   }
-  return { housesNear, get houseRev() { return houseRev; }, KIND, kinds, clash, reach, get kindsOn() { return kindsOn; }, init, blocked, range, setWorld, setShips, reroute, pop, ghost, fly, idle, terrain, get map() { return map; } };
+  return { housesNear, get houseRev() { return houseRev; }, KIND, kinds, under, reach, get kindsOn() { return kindsOn; }, init, range, setWorld, setShips, reroute, pop, ghost, fly, idle, terrain, get map() { return map; } };
 })();

@@ -149,3 +149,7 @@ p.trip{margin:9px 0 0}.firm small{display:flex;align-items:center;gap:5px}.firm 
 .how[open] summary::after { transform: rotate(-135deg); margin-bottom: -4px; }
 .how summary small { display: block; color: var(--soft); font-size: 13px; }
 .how[open] { padding-bottom: 12px; }
+
+/* Hinweis an der Maus beim Bauen */
+#tip { position: fixed; z-index: 6; left: 0; top: 0; max-width: 260px; padding: 6px 12px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 700; box-shadow: var(--shadow); pointer-events: none; }
+#tip.ok { background: var(--good); } #tip.bad { background: var(--bad); } #tip.warn { background: var(--sun); color: var(--ink); }

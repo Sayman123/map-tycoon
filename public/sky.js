@@ -72,7 +72,7 @@ const Sky = (() => {
     id: 'rain', type: 'custom', renderingMode: '2d', onAdd() {},
     render(g) {
       const z = map.getZoom(); if (!on || !state.rain || z < 13.5 || !Life.on) return; g.disable(g.DEPTH_TEST); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.useProgram(wet.p); const u = wet.u;
-      g.uniform2f(u.size, g.drawingBufferWidth, g.drawingBufferHeight); g.uniform1f(u.t, performance.now() / 1000 % 600); g.uniform1f(u.amount, state.rain * clamp((z - 13.5) * 2, 0, 1)); g.uniform1f(u.snow, state.snow ? 1 : 0); g.uniform1f(u.light, 1 - state.night * 0.35); g.bindVertexArray(quad.vao); g.drawArrays(g.TRIANGLES, 0, 6); g.bindVertexArray(null); map.triggerRepaint();
+      g.uniform2f(u.size, g.drawingBufferWidth, g.drawingBufferHeight); g.uniform1f(u.t, performance.now() / 1000 % 600); g.uniform1f(u.amount, state.rain * clamp((z - 13.5) * 2, 0, 1)); g.uniform1f(u.snow, state.snow ? 1 : 0); g.uniform1f(u.light, 1 - state.night * 0.35); g.bindVertexArray(quad.vao); g.drawArrays(g.TRIANGLES, 0, 6); g.bindVertexArray(null); Life.later();
     },
   };
   function start(m, before) { m.addLayer(layer, before); setInterval(() => { if (on && !document.hidden && !m.isMoving()) m.triggerRepaint(); }, 1000); }

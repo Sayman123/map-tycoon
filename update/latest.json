@@ -1,14 +1,12 @@
 {
-  "version": "0.8.0",
-  "file": "game-0.8.0.json.gz",
-  "size": 1524435,
-  "sha256": "88b8ca4f86af968156d8750e1fd04724d6c41259258e105316be6f486ba04d2d",
+  "version": "0.9.0",
+  "file": "game-0.9.0.json.gz",
+  "size": 1533054,
+  "sha256": "ebde888f4aa63cf6763afebbd33b23cc8c48bc856d4b17f5c574f417de64592b",
   "notes": [
-    "Fußgänger suchen sich echte Wege und laufen LKW nicht mehr vor die Räder",
-    "Die rote Linie verschwindet hinter dem LKW",
-    "Ware kommt erst an, wenn der LKW da ist, und wird sichtbar ausgeladen",
-    "Strommasten verbinden weit entfernte Anlagen mit deinem Speicher",
-    "Lichtpunkte zeigen, wo gerade Strom fließt",
-    "Neuer Brunnen und aufgeräumte Oberfläche"
+    "Vorschau beim Bauen: Das Gebäude folgt der Maus. Grüne Felder sind frei, auf roten steht schon etwas",
+    "Gebäude, Solarpanels, Windräder und Masten können sich nicht mehr überlappen",
+    "Läuft flüssiger: weniger Arbeit für die Grafikkarte, und das Spiel passt sich schneller an deinen PC an",
+    "Unter „Mehr“ siehst du, mit wie vielen Bildern pro Sekunde das Spiel läuft"
   ]
 }
