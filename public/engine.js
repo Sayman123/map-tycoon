@@ -2,9 +2,9 @@
    Dieselbe Datei läuft im Server (Mehrspieler) und im Browser (Solo).
    Alle Mengen gelten pro echter Minute. Ein Spieltag dauert 10 Minuten. */
 (function (root, factory) {
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./geodata.js'), require('./concern.js'), require('./affairs.js'), require('./travel.js'), require('./people.js'), require('./leisure.js'), require('./calendar.js'), require('./stocks.js'), require('./ledger.js'), require('./decor.js'), require('./nature.js'), require('./badges.js'), require('./motor.js'), require('./webshop.js'), require('./clients.js'));
-  else root.Engine = factory(root.GEO, root.Concern, root.Affairs, root.Travel, root.People, root.Leisure, root.Calendar, root.Stocks, root.Ledger, root.Decor, root.Nature, root.Badges, root.Motor, root.Webshop, root.Clients);
-})(typeof self !== 'undefined' ? self : this, function (GEO, Concern, Affairs, Travel, People, Leisure, Calendar, Stocks, Ledger, Decor, Nature, Badges, Motor, Webshop, Clients) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./geodata.js'), require('./concern.js'), require('./affairs.js'), require('./travel.js'), require('./people.js'), require('./leisure.js'), require('./calendar.js'), require('./stocks.js'), require('./ledger.js'), require('./decor.js'), require('./nature.js'), require('./badges.js'), require('./motor.js'), require('./webshop.js'), require('./clients.js'), require('./estate.js'));
+  else root.Engine = factory(root.GEO, root.Concern, root.Affairs, root.Travel, root.People, root.Leisure, root.Calendar, root.Stocks, root.Ledger, root.Decor, root.Nature, root.Badges, root.Motor, root.Webshop, root.Clients, root.Estate);
+})(typeof self !== 'undefined' ? self : this, function (GEO, Concern, Affairs, Travel, People, Leisure, Calendar, Stocks, Ledger, Decor, Nature, Badges, Motor, Webshop, Clients, Estate) {
   'use strict';
 
   const DAY_MS = 10 * 60 * 1000;
@@ -65,6 +65,8 @@
     mine:       { name: 'Eisenmine',         group: 'Rohstoffe', cost: 3200, icon: 'pickaxe', out: { erz: 14 }, in: { strom: 0.1 }, text: 'Fördert Eisenerz für das Stahlwerk.' },
 
     mietshaus:  { name: 'Mietshaus',         group: 'Wohnen', cost: 1500, icon: 'building-2', rent: 4.5, text: 'Kaufe ein Wohnhaus und vermiete es. Wer schon drin wohnt, kann bleiben.' },
+    wohnturm:   { name: 'Wohnhochhaus',      group: 'Wohnen', cost: 70000, icon: 'building-2', rent: 17, tower: 4, free: true, text: 'Wächst mit Kran und Bauarbeitern Etage für Etage in die Höhe. Oben gibt es einen Pool.' },
+    bueroturm:  { name: 'Bürohochhaus',      group: 'Wohnen', cost: 210000, icon: 'building-2', rent: 60, tower: 3, free: true, text: 'Firmen mieten hier ganze Büros und zahlen viel. Lohnt sich vor allem in reichen Städten.' },
 
     stromspeicher:{ name: 'Stromspeicher',   group: 'Strom', cost: 900, icon: 'battery-charging', out: { strom: 1 }, power: 'hub', text: 'Sammelt den Strom deiner Solarpanels und Windräder. Die stellst du danach selbst auf Felder, bis 800 m weit oder mit Strommasten noch weiter.' },
     ladepark:   { name: 'Ladepark',          group: 'Strom', cost: 1600, icon: 'plug-zap', charge: 0.62, text: 'Vier Ladesäulen für Elektroautos. Mit eigenem Strom aus deinem Speicher verdienst du am meisten.' },
@@ -249,7 +251,7 @@
   const unitGap = (a, b) => (UNITS[a].kind === 'wind' && UNITS[b].kind === 'wind' ? (UNITS[a].gap + UNITS[b].gap) / 2 : Math.min(UNITS[a].gap, UNITS[b].gap));
   const unitsNear = (buildings, b) => buildings.filter((o) => o.units && Math.abs(o.pos[1] - b.pos[1]) < 0.05).flatMap((o) => o.units);
   /** Halbe Breite und Tiefe in Metern auf dem Boden. Gebäude in echten Häusern brauchen keinen eigenen Platz. */
-  const SPACE = { paketzentrum: [32, 24], betriebshof: [31, 23], wasserkraft: [24, 16], biogas: [21, 15], gaskraft: [37, 26], solarturm: [52, 44], park: [26, 21], spielplatz: [15, 12], schule: [30, 22], haltestelle: [8.6, 3.5], eiswagen: [5, 3], materialstand: [8.6, 4], bauernhof: [34, 29.1], milchhof: [34, 29.1], forst: [33.6, 28], baumwollfeld: [34, 29.1], kautschukplantage: [31, 28], mine: [33, 25], tankstelle: [19, 13.5], restaurant: [16, 13], festplatz: [22, 17], kino: [19, 16], hotel: [25, 20], autohaus: [24, 18], freizeitpark: [62, 46], stadion: [72, 60], riesenrad: [48, 24], opernhaus: [46, 36], statue: [26, 26], himmelsturm: [44, 44], glaspyramide: [52, 52], autofabrik: [33.9, 22], stromspeicher: [13, 8.5], ladepark: [10.8, 7.5], brunnen: [3.1, 3.1], wasserwerk: [33, 23], lager: [26.6, 20], hafen: [62, 46], flughafen: [150, 62], zentrale: [30, 30], solar: [3, 1.6], solar2: [4, 1.9], solar3: [4, 2.2], wind1: [2, 2], wind: [4, 4], wind3: [5, 5], mast: [1.2, 1.2], eisfabrik: [33.9, 22], weberei: [33.9, 22], lebensmittelfabrik: [33.9, 22], stahlwerk: [33.9, 22], sneakerfabrik: [33.9, 22], moebelfabrik: [33.9, 22] }, GAP = 2;
+  const SPACE = { wohnturm: [21, 20], bueroturm: [21, 20], paketzentrum: [32, 24], betriebshof: [31, 23], wasserkraft: [24, 16], biogas: [21, 15], gaskraft: [37, 26], solarturm: [52, 44], park: [26, 21], spielplatz: [15, 12], schule: [30, 22], haltestelle: [8.6, 3.5], eiswagen: [5, 3], materialstand: [8.6, 4], bauernhof: [34, 29.1], milchhof: [34, 29.1], forst: [33.6, 28], baumwollfeld: [34, 29.1], kautschukplantage: [31, 28], mine: [33, 25], tankstelle: [19, 13.5], restaurant: [16, 13], festplatz: [22, 17], kino: [19, 16], hotel: [25, 20], autohaus: [24, 18], freizeitpark: [62, 46], stadion: [72, 60], riesenrad: [48, 24], opernhaus: [46, 36], statue: [26, 26], himmelsturm: [44, 44], glaspyramide: [52, 52], autofabrik: [33.9, 22], stromspeicher: [13, 8.5], ladepark: [10.8, 7.5], brunnen: [3.1, 3.1], wasserwerk: [33, 23], lager: [26.6, 20], hafen: [62, 46], flughafen: [150, 62], zentrale: [30, 30], solar: [3, 1.6], solar2: [4, 1.9], solar3: [4, 2.2], wind1: [2, 2], wind: [4, 4], wind3: [5, 5], mast: [1.2, 1.2], eisfabrik: [33.9, 22], weberei: [33.9, 22], lebensmittelfabrik: [33.9, 22], stahlwerk: [33.9, 22], sneakerfabrik: [33.9, 22], moebelfabrik: [33.9, 22] }, GAP = 2;
   const spaceOf = (type, level) => (SPACE[type] || [3, 3]).map((v) => v * (SPACE[type] && !UNITS[type] && type !== 'mast' ? 1 + ((level || 1) - 1) * 0.08 : 1));
   const metresTo = (a, b) => [(b[0] - a[0]) * 111320 * Math.cos(a[1] * Math.PI / 180), (b[1] - a[1]) * 110540];
   /** Alles vom Spiel Gebaute rund um einen Ort: [x, y, halbe Breite, halbe Tiefe, Drehung, Art] in Metern. skip = Firma, die nicht zählt. */
@@ -311,7 +313,7 @@
   const roofOutput = (b, now, stage) => { const s = stage || b.roof; return s ? roofPanels(b) * UNITS[ROOF[s]].rate * 0.9 * sunAt(b.pos, now) * weather(b.pos, now).sun * N.mod(b, 'sun') : 0; };
   const siteGround = (b) => 0.5 + b.demand * b.wealth * 0.35;
   function upgradeCost(b) { return Math.round(b.base * b.level * 0.8); }
-  function value(b) { let v = b.base; for (let l = 1; l < b.level; l++) v += b.base * l * 0.8; for (const u of b.units || []) v += unitCost(b, u[0]); if (b.poles) v += b.poles.length * mastCost(b); v += G.worth(b); if (b.filter) v += U.filterCost(b) * 0.5; if (b.roof) v += roofPanels(b) * UNITS[ROOF[b.roof]].cost * siteGround(b) * 0.8; return Math.round(v); }
+  function value(b) { let v = b.base; for (let l = 1; l < b.level; l++) v += b.base * l * 0.8; for (const u of b.units || []) v += unitCost(b, u[0]); if (b.poles) v += b.poles.length * mastCost(b); v += G.worth(b); if (b.reno || b.up) v += S.spent(b); if (b.filter) v += U.filterCost(b) * 0.5; if (b.roof) v += roofPanels(b) * UNITS[ROOF[b.roof]].cost * siteGround(b) * 0.8; return Math.round(v); }
   function netWorth(w, pid) { return Math.round(w.players[pid].cash - (w.players[pid].debt || 0) + (w.players[pid].trucks || []).reduce((s, t) => s + V.worth(t), 0) + owned(w, pid).reduce((s, b) => s + value(b), 0) + M.worth(w, w.players[pid])); }
   function power(b) { return (1 + (b.level - 1) * 0.75) * (b.size || 1); }
   function capacity(b, good) {
@@ -362,7 +364,7 @@
   }
   function index(w, b) { if (!w.byOwner.has(b.owner)) w.byOwner.set(b.owner, []); w.byOwner.get(b.owner).push(b); }
   /** Leitung und Forschung gehören zum Besitzer, nicht zum Haus. */
-  const strip = (b) => { delete b.web; delete b.ship; delete b.gain; delete b.fresh; delete b.stars; delete b.votes; delete b.boss; delete b.self; delete b.mod; delete b.stage; };
+  const strip = (b) => { if (b.work) S.finish(b); delete b.web; delete b.ship; delete b.gain; delete b.fresh; delete b.stars; delete b.votes; delete b.boss; delete b.self; delete b.mod; delete b.stage; };
   function unindex(w, b) { w.byOwner.set(b.owner, owned(w, b.owner).filter((x) => x !== b)); }
   const id = (w, p) => p + (w.nextId++).toString(36);
   const note = (w, pid, text, kind) => { if (pid !== NPC) w.events.push({ to: pid, text, kind: kind || 'info' }); };
@@ -452,12 +454,12 @@
     delete h.used; delete h.buyer; delete h.up; h.left = []; h.kind = h.art === 'gewerbe' ? 'gewerbe' : 'bewohnt'; h.gen = (h.gen || 0) + 1;
   }
   function rentStep(b, p, m, air) {
-    const want = b.homes * air * clamp(1.5 - 0.5 * b.price, 0.2, 1);
-    b.tenants = b.tenants < want ? Math.min(want, b.tenants + 2 * m) : Math.max(want, b.tenants - 2 * m);
-    b.revNow += Math.floor(b.tenants + 1e-6) * rentOf(b) * m;
-    if (b.tenants < 1) b.why = 'Noch wohnt hier niemand. Mieter ziehen nach und nach ein.';
+    const want = b.homes * air * clamp(1.5 - 0.5 * b.price, 0.2, 1) * (b.work && b.work.k === 'reno' ? 0.8 : 1), go = Math.max(2, b.homes / 9) * m;
+    b.tenants = b.tenants < want ? Math.min(want, b.tenants + go) : Math.max(want, b.tenants - go);
+    b.revNow += Math.floor(b.tenants + 1e-6) * rentOf(b) * S.calm(b) * m;
+    if (b.work) b.why = ''; else if (b.tenants < 1) b.why = 'Noch wohnt hier niemand. Mieter ziehen nach und nach ein.';
   }
-  const rentOf = (b) => TYPES[b.type].rent * Math.sqrt(b.demand) * Math.sqrt(b.wealth) * b.price;
+  const rentOf = (b) => TYPES[b.type].rent * Math.sqrt(b.demand) * Math.sqrt(b.wealth) * b.price * S.rent(b);
 
   function seedCompanies(w) {
     const kinds = ['kiosk', 'supermarkt', 'sneakerladen', 'baumarkt', 'moebelhaus', 'kiosk', 'wasserwerk', 'eisfabrik'];
@@ -519,7 +521,7 @@
     { name: 'Preiswert-Lager', color: '#7a4fb3', pf: 0.94, near: 1.0 },
   ];
   /** Läden und Mietshäuser ziehen in echte Häuser ein, alles andere baut man auf freie Fläche. */
-  const needsHouse = (t) => !!((t.sell && !t.mobile && !t.free) || t.rent);
+  const needsHouse = (t) => !!(((t.sell && !t.mobile) || t.rent) && !t.free);
   const needsGoods = (t) => !!(t.sell || (t.in && Object.keys(t.in).some((g) => g !== 'strom')));
   function depotsNear(list, pos) { return list.filter((d) => Math.abs(d.pos[1] - pos[1]) < 0.03).map((d) => ({ d, km: distKm(d.pos, pos) })).filter((x) => x.km < 2.6).sort((a, b) => a.d.n - b.d.n || a.km - b.km).filter((x, i, l) => !i || l[i - 1].d.n !== x.d.n); }
   /** Legt fehlende Großlager an. Den genauen Platz an der Straße sucht später die Karte (Befehl depotSpot). */
@@ -643,6 +645,7 @@
       const t = TYPES[b.type], p = w.players[b.owner], pw = power(b) * staffFactor(b) * N.drive(b) * (t.staff && t.out ? N.mod(b, 'make') : 1), pull = X.pull(w, p, b) * N.mod(b, 'sell') * (1 + Z.grown(w, b.pos)) * L.tour(w, b) * (1 + G.charm(b, now)) * U.pull(w, p, b), year = Calendar.boost(b.pos, now), boost = w.news.length ? surge(b, year) : year;
       b.why = '';
       if (t.staff || b.boss) payStaff(w, p, b, m);
+      if (b.work) S.step(w, b);
       if (b.on && t.rent) rentStep(b, p, m, U.local(w, b));
       if (t.line) Z.run(w, p, b, m);
       if (b.on) {
@@ -797,6 +800,7 @@
   const V = Motor({ clamp, hash, owned, fail, pay, id, note, eur, personName, RANKS: X.RANKS, earn: (...a) => D.earn(...a), spend: (...a) => D.spend(...a) });
   const O = Webshop({ TYPES, clamp, staffFactor, fail, pay, mine });
   const C = Clients({ TYPES, GOODS, clamp, distKm, owned, id, fail, note, eur, has, capacity, handles, place, ship, V, runs: (b) => N.runs(b), earn: (...a) => D.earn(...a), spend: (...a) => D.spend(...a) });
+  const S = Estate({ TYPES, clamp, fail, pay, mine, note });
   const D = Ledger({ TYPES, DAY_MS, owned, netWorth });
   const M = Stocks({ income: (p, sum) => D.earn(p, null, sum, 'boerse'), RIVALS: X.RIVALS, RANKS: X.RANKS, clamp, owned, value, note, eur, fail, pay, int, swallow: X.swallow });
 
@@ -932,12 +936,14 @@
       pay(p, buildCost(a.type, site));
       const b = addBuilding(w, p.id, a.type, pos, site);
       if (t.power === 'hub') b.units = []; L.built(w, p, b); if (t.gift) { p.fame = Math.min(100, (p.fame || 0) + t.honor); }
+      if (t.tower) S.start(w, b);
       return { id: b.id };
     },
     upgrade(w, p, a) {
       const b = mine(w, p, a.id);
       if (b.type === 'zentrale') fail('Deine Zentrale wächst von allein mit deinem Vermögen.'); if (b.level >= MAX_LEVEL) fail('Höchste Stufe erreicht.');
-      pay(p, upgradeCost(b)); b.level++; w.rev++;
+      if (TYPES[b.type].rent && b.house) fail('Ein Mietshaus renovierst du oder stockst es auf.'); if (b.work) fail('Hier wird schon gebaut.');
+      pay(p, upgradeCost(b)); if (TYPES[b.type].tower) S.grow(w, b); else b.level++; w.rev++;
     },
     move(w, p, a) {
       const b = mine(w, p, a.id);
@@ -1088,9 +1094,9 @@
   const Y = Affairs({ GOODS, TYPES, clamp, distKm, owned, value, netWorth, note, eur, id, fail, pay, num, has, mine, book: D, siteGround, power, staffFactor, handles, capacity });
   const Z = Travel({ TYPES, GOODS, GEO, clamp, distKm, owned, note, eur, fail, num, has, mine, siteInfo, worldPrice, handles, capacity, place, taken: (...a) => taken(...a) });
   const N = People({ TYPES, GOODS, clamp, hash, owned, netWorth, note, eur, fail, pay, has, mine, clean, person, applicants, jobs, fillJobs, needsGoods });
-  const A = Badges({ TYPES, owned, netWorth, note, eur, mean: U.mean, grown: (w, pos) => Z.grown(w, pos), earn: (p, sum) => D.earn(p, null, sum, 'auftrag') });
+  const A = Badges({ TYPES, owned, netWorth, note, eur, mean: U.mean, floors: (b) => S.FLOORS[b.level - 1], grown: (w, pos) => Z.grown(w, pos), earn: (p, sum) => D.earn(p, null, sum, 'auftrag') });
   const L = Leisure({ TYPES, GOODS, clamp, hash, distKm, owned, note, fail, drawPower: (...a) => drawPower(...a), mod: (...a) => N.mod(...a), season: Calendar.season, festival: (now) => { const f = Calendar.festival(now); return f && Calendar.FESTE[f].name; } });
-  Object.assign(COMMANDS, X.COMMANDS, Y.COMMANDS, Z.COMMANDS, N.COMMANDS, M.COMMANDS, G.COMMANDS, U.COMMANDS, V.COMMANDS, O.COMMANDS, C.COMMANDS);
+  Object.assign(COMMANDS, X.COMMANDS, Y.COMMANDS, Z.COMMANDS, N.COMMANDS, M.COMMANDS, G.COMMANDS, U.COMMANDS, V.COMMANDS, O.COMMANDS, C.COMMANDS, S.COMMANDS);
   function command(w, pid, cmd, args) {
     const p = has(w.players, pid) && w.players[pid];
     if (!p || !has(COMMANDS, cmd)) return { ok: false, error: 'Unbekannter Befehl.' };
@@ -1111,12 +1117,12 @@
     if (sinceRev !== w.rev) v.world = {
       clients: (p.clients || []).filter((c) => c.on).map((c) => ({ id: c.id, k: c.k, name: c.name, pos: c.pos, set: c.set })), depots: Object.values(w.depots), homes: Object.values(w.towns).flatMap((t) => t.homes),
       players: Object.values(w.players).map((q) => ({ id: q.id, name: q.name, color: q.color, logo: q.logo })).concat(X.cast(w)),
-      buildings: Object.values(w.buildings).map((b) => ({ id: b.id, owner: b.owner, type: b.type, pos: b.pos, level: b.level, name: b.name, city: b.city, country: b.country, sale: b.sale, size: b.size, house: b.house, houseId: b.houseId, buyout: X.isRival(b.owner) ? X.branchPrice(b) : undefined, units: b.units, broken: b.broken, stage: b.stage, route: b.route, fleet: b.route && b.fleet ? b.fleet.map((v) => v.t0) : undefined, poles: b.poles, roof: b.roof, deko: b.deko, filter: b.filter, vans: b.vans, worth: value(b) })),
+      buildings: Object.values(w.buildings).map((b) => ({ id: b.id, owner: b.owner, type: b.type, pos: b.pos, level: b.level, name: b.name, city: b.city, country: b.country, sale: b.sale, size: b.size, house: b.house, houseId: b.houseId, buyout: X.isRival(b.owner) ? X.branchPrice(b) : undefined, units: b.units, broken: b.broken, stage: b.stage, route: b.route, fleet: b.route && b.fleet ? b.fleet.map((v) => v.t0) : undefined, poles: b.poles, roof: b.roof, deko: b.deko, filter: b.filter, vans: b.vans, work: b.work, reno: b.reno, up: b.up, worth: value(b) })),
       houses: Object.values(w.houses).filter((h) => h.used || h.buyer || h.gen).map((h) => ({ id: h.id, pos: h.pos, units: h.units, kind: h.kind, seed: h.seed, gen: h.gen, left: h.left, up: h.up, buyer: h.buyer, used: h.used, art: h.art, firma: h.firma, label: h.label, size: h.size, ring: h.ring, height: h.height })),
     };
     v.rank = Object.values(w.players).map((q) => [q.id, netWorth(w, q.id), owned(w, q.id).length]).sort((a, b) => b[1] - a[1]).slice(0, 50);
     return v;
   }
 
-  return { away, clients: C, webshop: O, motor: V, nature: U, badges: A.LIST, decor: G, ledger: D, crew: N, leisure: L, calendar: Calendar, stocks: M, needsHouse, RANKS: X.RANKS, LOGOS: X.LOGOS, ADS: X.ADS, RIVALS: X.RIVALS, rankFor: X.rankFor, allowed: X.allowed, isRival: X.isRival, EVENTS: Y.EVENTS, eventHere: Y.here, repairCost: Y.repairCost, startEvent: Y.start, LINES: Z.LINES, targets: Z.targets, routePlan: Z.plan, routePhase: Z.phase, townKey: Z.key, NEEDS: Z.NEEDS, checkSite: Z.check, setFronts, eventFronts: Y.fronts, SPACE, spaceOf, plots, covers, taken, unitWhy, metresTo, sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
+  return { estate: S, away, clients: C, webshop: O, motor: V, nature: U, badges: A.LIST, decor: G, ledger: D, crew: N, leisure: L, calendar: Calendar, stocks: M, needsHouse, RANKS: X.RANKS, LOGOS: X.LOGOS, ADS: X.ADS, RIVALS: X.RIVALS, rankFor: X.rankFor, allowed: X.allowed, isRival: X.isRival, EVENTS: Y.EVENTS, eventHere: Y.here, repairCost: Y.repairCost, startEvent: Y.start, LINES: Z.LINES, targets: Z.targets, routePlan: Z.plan, routePhase: Z.phase, townKey: Z.key, NEEDS: Z.NEEDS, checkSite: Z.check, setFronts, eventFronts: Y.fronts, SPACE, spaceOf, plots, covers, taken, unitWhy, metresTo, sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
 });

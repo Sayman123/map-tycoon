@@ -97,7 +97,7 @@ const Life = (() => {
       drawn = performance.now(); zoom = map.getZoom(); if (!anchor || zoom < MINZ) return;
       const now = performance.now(), ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; spin = (spin + dt * 1.3) % (TAU * 10);
       const live = on && zoom >= CARZ; Cargo.step(dt, live); if (live) { pace(ms); try { step(dt); } catch (e) { console.warn('Verkehr neu gestartet:', e); sim = new Traffic.Sim(); sig = ''; full = false; } collect(); }
-      if (now - turned > 1000) follow();
+      if (now - turned > 1000) { grow(); follow(); }
       const M = args.defaultProjectionData.mainMatrix, [ax, ay] = anchor.m, m = new Float32Array(16);
       for (let r = 0; r < 4; r++) { m[r] = M[r] * unit; m[4 + r] = -M[4 + r] * unit; m[8 + r] = M[8 + r] * unit; m[12 + r] = M[r] * ax + M[4 + r] * ay + M[12 + r]; }
       const sky = Sky.state; g.useProgram(prog); g.uniformMatrix4fv(loc.m, false, m); g.uniform3fv(loc.tint, Sky.on ? sky.tint : [1, 1, 1]); g.uniform1f(loc.night, sky.night); g.uniform3fv(loc.year, year); g.uniform1f(loc.glow, 1); g.disable(g.CULL_FACE);
@@ -105,7 +105,7 @@ const Life = (() => {
       if (zoom > WINZ && Facade.count) { Facade.draw(m, sky.tint, sky.night, clock); g.useProgram(prog); }
       g.disable(g.BLEND); for (const k in statics) if (statics[k].n) draw(ready(k), statics[k]); if (plans) drawPlan(g, m, Sky.on ? sky.tint : [1, 1, 1]);
       if (live && zoom > 15.4) { if (lamps.n) draw(meshes.lamp, lamps); if (stops.n) draw(meshes.halte, stops); } if (rail && rail.count && zoom > 14.8) draw(rail, rail.one); g.uniform1f(loc.glow, 0); g.uniform3f(loc.year, 0, 0, 0);
-      if (live) for (const k in moving) if (!/Shadow$|Light$/.test(k)) draw(meshes[k], moving[k]);
+      if (live) for (const k in moving) if (!/Shadow$|Light$/.test(k)) draw(ready(k), moving[k]);
       if (zoom > 14.8) { Decals.draw(m, Sky.on ? sky.tint : [1, 1, 1], sky.night, live ? ['fest', 'tuer', 'lkw'] : ['fest', 'tuer']); g.useProgram(prog); }
       if (wires && wires.count && zoom > 14.6) draw(wires, wires.one); g.enable(g.BLEND);
       if (live && zoom > 15) { sparks.n = 0; sparks.dirty = true; Power.flow(clock + now - clockAt, dt, local(map.getCenter()), 500 * 2 ** Math.max(0, 16.5 - zoom), (x, y, z, s, c) => sparks.add(x, y, z, 0, s * clamp(1.5 + (17.5 - zoom) * 0.7, 1, 3.6), 0, c), (k) => meshes[k].pivot || 10); if (sparks.n) { g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); draw(meshes.spark, sparks); g.depthMask(true); } }
@@ -140,7 +140,36 @@ const Life = (() => {
   let year = [0, 0, 0], party = '', dress0 = '';
   /** Rauch und Dampf aus Schornsteinen. Mit Filter kommt nur noch wenig heraus. */
   /** Eigene Fahrzeuge stehen auf dem Betriebshof, bis sie gebraucht werden. Mit Fahrer sind sie zwischendurch unterwegs. */
-  let yards = [], posts = [];
+  let yards = [], posts = [], sites = [];
+  const HR = Highrise, time = () => clock + performance.now() - clockAt, crane = (s) => { const b = s.b, S = E.estate.storeys(b, time()); return HR.FOOT + S.up * HR.H + 9; };
+  /** Hochhaus aus Etagen. Beim Bauen stehen unten fertige Etagen, darüber der Rohbau, daneben der Kran. */
+  function tower(b, x, y, z, c) {
+    const k = b.type, S = E.estate.storeys(b, time()), F = HR.FOOT, H = HR.H, site = b.work && b.work.k !== 'reno', first = site && b.work.k === 'bau', add = (n, h, yaw) => put(statics, n).add(x, y, z + h, yaw || 0, 1, 0, c);
+    if (!first || S.glass > 0) add('turm:fuss:' + k, 0.02); else if (S.up) for (let i = 0; i < 2; i++) add('turm:roh:' + k, 0.15 + i * F / 2.05);
+    for (let i = 0; i < S.up; i++) add(i < S.glass ? 'turm:etage' + i % 2 + ':' + k : 'turm:roh:' + k, F + i * H); if (!site) add('turm:dach:' + k, F + S.all * H);
+    if (site) { if (first) put(statics, 'bau:platz').add(x, y, z, 0, 1, 0, c); const top = F + S.up * H + 9, [cx, cy] = spot(k); for (let h = 0; h < top; h += 3) put(statics, 'bau:mast').add(x + cx, y + cy, z + h, 0, 1, 0, c); }
+  }
+  const spot = (k) => [-HR.SIZE[k][0] / 2 - 2.6, 4];
+  /** Gerüst rund um ein echtes Haus: Felder an jeder Wand, höchstens 400. */
+  function scaffolds(b, z, c) {
+    const r = b.house.ring.map(local), n = r.length - 1, cx = r.slice(1).reduce((s, p) => s + p[0], 0) / n, cy = r.slice(1).reduce((s, p) => s + p[1], 0) / n; let area = 0, count = 0; for (let i = 0; i < n; i++) area += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; const sign = area > 0 ? 1 : -1, floors = Math.max(1, Math.round(b.house.height / 3) + (b.work.k === 'stock' ? 1 : 0)), walls = []; let long = null;
+    for (let i = 0; i < n; i++) { const a = r[i], d = r[i + 1], x = d[0] - a[0], y = d[1] - a[1], l = Math.hypot(x, y); if (l < 3) continue; const w = { a, x: x / l, y: y / l, ox: y / l * sign, oy: -x / l * sign, l }; walls.push(w); if (!long || l > long.l) long = w; }
+    for (const w of walls.sort((p, q) => q.l - p.l)) { const m = Math.floor(w.l / 2.6), rest = (w.l - m * 2.6) / 2, yaw = Math.atan2(-w.ox, w.oy) + Math.PI; if (count + m * floors > 400) continue; for (let k = 0; k < m; k++) for (let f = 0; f < floors; f++, count++) { const u = rest + 1.3 + k * 2.6; put(statics, 'bau:geruest' + ((k * 7 + f * 3 + (b.work.k === 'reno' ? 1 : 0)) % 5 < 2 ? 1 : 0)).add(w.a[0] + w.x * u + w.ox * 0.75, w.a[1] + w.y * u + w.oy * 0.75, z + f * 3, yaw, 1, 0, c); } }
+    const s = sites[sites.length - 1]; s.wall = long; s.floors = floors; s.cx = cx; s.cy = cy; if (b.work.k === 'stock' && long) { s.crane = [long.a[0] + long.x * long.l / 2 + long.ox * 4, long.a[1] + long.y * long.l / 2 + long.oy * 4]; s.top = b.house.height + 13; for (let h = 0; h < s.top; h += 3) put(statics, 'bau:mast').add(s.crane[0], s.crane[1], z + h, 0, 1, 0, c); }
+  }
+  /** Leben auf der Baustelle: der Kran dreht sich, Leute laufen herum, Schweißfunken blitzen. */
+  function building(near) {
+    const T = performance.now() / 1000; for (const s of sites) {
+      const b = s.b, k = b.type, tw = !b.house; let at = null, top = 0; if (tw && b.work.k !== 'reno') { const o = spot(k); at = [s.x + o[0], s.y + o[1]]; top = Math.ceil(crane(s) / 3) * 3; } else if (s.crane) { at = s.crane; top = Math.ceil(s.top / 3) * 3; }
+      if (at) { const yaw = (tw ? -1.7 : Math.atan2(-(s.cx - at[0]), s.cy - at[1])) + Math.sin(T * 0.13 + s.x) * 1.15, drop = 2.2 + Math.sin(T * 0.21) * 1.6; put(moving, 'bau:arm').add(at[0], at[1], s.z + top, yaw, 1, 0, s.c); put(moving, 'bau:haken').add(at[0] - Math.sin(yaw) * 17, at[1] + Math.cos(yaw) * 17, s.z + top - 5.2 - drop, yaw + 0.4, 1, 0, s.c); }
+      if (!near) continue; const man = (i, x, y, z, yaw, go) => put(moving, 'bau:mann' + i % 2).add(x, y, z, yaw, 1.15, go ? T * 6 % TAU + 0.01 : 0, i % 3 ? [0.98, 0.5, 0.12] : [0.95, 0.8, 0.1], [0.2, 0.28, 0.4]);
+      if (tw) { const S = E.estate.storeys(b, time()), [w, d] = HR.SIZE[k], up = S.up ? HR.FOOT + S.up * HR.H + 0.02 : 0.16, walk = (i, r, cx, cy, z) => { const p = T * 0.16 + i * 1.7, x = Math.sin(p) * r, dir = Math.cos(p) > 0 ? 1 : -1; man(i, s.x + cx + x, s.y + cy, s.z + z, -dir * Math.PI / 2, true); };
+        for (let i = 0; i < 4; i++) walk(i, w * 0.36, 0, (i - 1.5) * d * 0.21, up); for (let i = 4; i < 7; i++) walk(i, 6, 3, -13 - (i - 4) * 1.6, 0.16); if (Math.sin(T * 9) > 0.2 && Math.sin(T * 0.7) > 0) blue.add(s.x + w * 0.3, s.y - d * 0.42, s.z + up + 0.4, 0, 1.5 + Math.sin(T * 40), 0, [1, 0.75, 0.35]); }
+      else if (s.wall) { const w = s.wall; for (let i = 0; i < Math.min(5, s.floors); i++) { const p = T * 0.14 + i * 2.1, u = w.l / 2 + Math.sin(p) * w.l * 0.38, dir = Math.cos(p) > 0 ? 1 : -1; man(i, w.a[0] + w.x * u + w.ox * 1.25, w.a[1] + w.y * u + w.oy * 1.25, s.z + (i + 1) * 3 - 0.02, Math.atan2(-w.x * dir, w.y * dir), true); } }
+    }
+  }
+  /** Zeichnet neu, sobald eine Etage dazukommt. */
+  let grown = ''; const grow = () => { if (!sites.length) return; const k = sites.map((s) => (s.b.house ? '' : Object.values(E.estate.storeys(s.b, time())).join())).join('|'); if (k !== grown) { const first = !grown; grown = k; if (!first) place(); } };
   function parked(L) {
     for (const y of posts) { const out = [...Courier.tours.values()].filter((t) => t.b.id === y.b.id && t.x !== undefined).length, n = Engine.webshop.vans(y.b) - out; for (let k = 0; k < Math.min(6, n); k++) { const x = y.x + (-25.5 + k * 6.2) * y.big, z = y.y - 8 * y.big; put(moving, 'rigf:paket').add(x, z, y.z + 0.17 * y.big, 0, y.big, 0, y.c); put(moving, 'carShadow').add(x, z, y.z + 0.17 * y.big, 0, y.big, 0, [0, 0, 0]); } }
     const list = Life.trucks || [], now = clock + performance.now() - clockAt; let i = 0; for (const y of yards) { if (y.b.owner !== my) continue; const n = Rigs.SPOTS.length; for (let k = 0; k < n && i < list.length; i++) { const t = list[i]; if (t.until > now || (t.driver && !t.stop && (now / 60000 + i * 0.37) % 1 < 0.6)) continue; const s = Rigs.SPOTS[k++], big = y.big, kind = t.k || 'lkw', x = y.x + s[0] * big, v = y.y + (s[1] - (kind === 'sattel' ? 3 : 0)) * big; put(moving, 'rig:' + kind).add(x, v, y.z + 0.17, Math.PI, 1, 0, y.c); } }
@@ -185,13 +214,13 @@ const Life = (() => {
   function place() {
     plates.length = 0; cozy = [];
     for (const k in statics) { statics[k].n = 0; statics[k].dirty = true; } const old = new Map(shops.map((s) => [s.b.id, s])); shops = []; if (!world || !anchor) return;
-    stacks = []; yards = []; posts = [];
+    stacks = []; yards = []; posts = []; sites = [];
     for (const b of world.buildings) {
       const p = local(b.pos); if (Math.abs(p[0]) > 4000 || Math.abs(p[1]) > 4000) continue;
       const c = hex(b.owner === E.NPC ? GameMap.KIND.gewerbe : colors[b.owner] || '#d93a26'), z = lift(b.pos), big = 1 + (b.level - 1) * 0.08, t = E.TYPES[b.type], was = old.get(b.id), base = { b, z, color: c, slots: was ? was.slots : [], pull: was && was.b.pos[0] === b.pos[0] && was.b.pos[1] === b.pos[1] ? was.pull : E.siteInfo(b.pos).demand * Math.sqrt(b.level) };
       if (b.type === 'eiswagen') { put(statics, 'eiswagen').add(p[0], p[1], z, Math.PI / 2, 1.25 * big, 0, c); shops.push(Object.assign(base, { door: [p[0], p[1] - 2.9 * big], open: true, out: [0, -1] })); if (logos[b.owner]) post(p[0] + 4 * big, p[1] - 2 * big, z, c, logos[b.owner], 1); }
       else {
-        if (!b.house && has(b.type)) { put(statics, Tower.model(b, clock)).add(p[0], p[1], z, 0, big, 0, c); if (b.type === 'betriebshof') yards.push({ b, x: p[0], y: p[1], z, big, c }); if (b.type === 'paketzentrum') posts.push({ b, x: p[0], y: p[1], z, big, c }); if (b.on !== false) for (const s of topsOf(b.type)) stacks.push({ b, x: p[0] + s[0] * big, y: p[1] + s[1] * big, z: z + s[2] * big, r: s[3] * big, steam: s[4] }); if (logos[b.owner]) { const [hw, hd] = E.spaceOf(b.type, b.level); const k = hw > 20 ? 2 : hw > 8 ? 1.4 : 1; post(p[0] - hw + 1.2 * k, p[1] - hd + k, z, c, logos[b.owner], k); } }
+        if (b.work) sites.push({ b, x: p[0], y: p[1], z, c }); if (b.work && b.house) scaffolds(b, z, c); if (!b.house && has(b.type)) { if (t.tower) tower(b, p[0], p[1], z, c); else put(statics, Tower.model(b, clock)).add(p[0], p[1], z, 0, big, 0, c); if (b.type === 'betriebshof') yards.push({ b, x: p[0], y: p[1], z, big, c }); if (b.type === 'paketzentrum') posts.push({ b, x: p[0], y: p[1], z, big, c }); if (b.on !== false) for (const s of topsOf(b.type)) stacks.push({ b, x: p[0] + s[0] * big, y: p[1] + s[1] * big, z: z + s[2] * big, r: s[3] * big, steam: s[4] }); if (logos[b.owner]) { const [hw, hd] = E.spaceOf(b.type, b.level); const k = hw > 20 ? 2 : hw > 8 ? 1.4 : 1; post(p[0] - hw + 1.2 * k, p[1] - hd + k, z, c, logos[b.owner], k); } }
         if ((t.sell || t.guests) && b.owner !== E.NPC) shops.push(Object.assign(base, t.mobile || !b.house && !E.needsHouse(t) ? { door: [p[0], p[1] - (t.mobile ? 3.4 : E.SPACE[b.type][1] * 0.9) * big], open: true, out: [0, -1] } : { door: null, open: false, at: p }));
       }
       if (b.roof && b.house) for (const q of roofSpots(b)) put(statics, 'roof' + b.roof).add(q[0], q[1], z + b.house.height + 0.8, q[2], 1, 0, c);
@@ -299,7 +328,7 @@ const Life = (() => {
     Cargo.draw((x, y, z, yaw, color, logo, kind) => { const LG = Rigs.LOGO[kind]; if (logo) { const s = Math.sin(yaw), o = Math.cos(yaw); for (const e of [-1, 1]) { const a = e * LG[0], b = LG[1]; L.push([x + (a * o - b * s) * kc, y + (a * s + b * o) * kc, z + LG[2] * kc, o * e, s * e, LG[3] * kc, color, logo, 0]); } } const close = near && (x - c[0]) ** 2 + (y - c[1]) ** 2 < 20000; put(moving, (close ? 'rig:' : 'rigf:') + kind).add(x, y, z, yaw, kc, 0, color); put(moving, kind === 'sattel' ? 'sattelShadow' : kind === 'transporter' || kind === 'paket' ? 'carShadow' : 'lkwShadow').add(x, y, z, yaw, kc, 0, dark); if (Sky.state.night > 0.05) put(moving, 'beamLight').add(x, y, z, yaw, kc * 1.25, 0, dark); }, (x, y, z, yaw, phase, color, i) => { put(moving, 'p' + (i ? 3 : 0)).add(x, y, z, yaw, kp * 1.05, phase % TAU, color, LEGS[0]); put(moving, 'manShadow').add(x, y, z, 0, kp, 0, dark); }, (x, y, z, yaw) => put(moving, 'crate').add(x, y, z, yaw, 1, 0, white)); Decals.set('lkw', L);
     for (const o of sim.cars) { if (o.job) continue; const close = near && (o.x - c[0]) ** 2 + (o.y - c[1]) ** 2 < 12000; put(moving, (close ? 'c' : 'd') + o.kind).add(o.x, o.y, o.z, o.yaw, kc, 0, o.paint); put(moving, o.bus ? 'busShadow' : o.big ? 'lkwShadow' : 'carShadow').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); if (o.call) { const [by, bz, bx] = BLUE[o.kind], e = Math.floor(performance.now() / 130 + o.L) % 4, s = Math.sin(o.yaw), q = Math.cos(o.yaw), x = e < 2 ? -bx : bx; if (e % 2 === 0) blue.add(o.x + (x * q - by * s) * kc, o.y + (x * s + by * q) * kc, o.z + bz * kc, 0, 2.6 * clamp(1 + (17 - zoom) * 0.4, 1, 2.6), 0, [0.25, 0.5, 1]); } if (Sky.state.night > 0.05) put(moving, 'beamLight').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); }
     if (yards.length + posts.length && zoom > 14.8) parked(L);
-    if (stacks.length && zoom > 14.6) smoke();
+    if (stacks.length && zoom > 14.6) smoke(); if (sites.length && zoom > 14.6) building(zoom > 16);
     City.draw((head, x, y, z, yaw) => { const g = hilly() ? height(x, y) : 0; put(moving, head ? 'zugkopf' : 'zugwagen').add(x, y, z + g, yaw, 1, 0, white); if (z < 1) put(moving, 'zugShadow').add(x, y, g + 0.25, yaw, 1, 0, dark); });
     for (const f of fields) for (const t0 of f.b.fleet) {          // Flugzeuge rollen, starten und landen am Flughafen
       const q = Fleet.pose(f.b, t0, clock + performance.now() - clockAt); if (!q) continue; if (!meshes.plane) ready('plane', Fleet.plane()); const x = f.p[0] + q[0] * f.k, y = f.p[1] + q[1] * f.k; put(moving, 'plane').add(x, y, f.z + q[2] * f.k, q[3], f.k, 0, f.c); if (q[2] < 60) put(moving, 'lkwShadow').add(x, y, f.z + 0.2, q[3], 4 * f.k, 0, dark);

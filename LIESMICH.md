@@ -36,6 +36,7 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 - `public/motor.js`, `public/rigs.js`: Fuhrpark, also Regeln und Modelle für Transporter, LKW, Kühlwagen, Sattelzug und Betriebshof
 - `public/webshop.js`, `public/courier.js`: Onlineshop, also Regeln für Bestellungen und Versand und die Paketboten auf der Karte
 - `public/clients.js`: Großkunden, also Verträge, Lieferfristen und Strafen
+- `public/estate.js`, `public/highrise.js`: Immobilien, also Regeln für Renovieren, Aufstocken und Hochhäuser und die Modelle für Türme, Kran, Gerüst und Bauarbeiter
 
 ## Quellen
 Straßen und Gebäude: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles, Daten von OpenStreetMap. Länder und Städte: Natural Earth (gemeinfrei). Kartenprogramm: MapLibre GL JS. Symbole: Lucide. Schrift: Rubik.

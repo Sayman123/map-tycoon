@@ -31,6 +31,7 @@
       lkw: ['truck', 'Eigene Flotte', 'Kaufe fünf LKW', 5, 3000, (p) => (p.trucks || []).length, 1],
       paket: ['package-open', 'Es hat geklingelt', 'Stelle 1.000 Pakete zu', 1000, 6000, (p) => Math.floor(p.parcels || 0), 2],
       vertrag: ['handshake', 'Stammkunde', 'Erfülle drei Verträge mit Großkunden', 3, 12000, (p) => p.contracts || 0, 2],
+      hoch: ['building-2', 'Hoch hinaus', 'Baue ein Hochhaus mit 30 Etagen', 30, 40000, (p, l) => Math.max(0, ...l.filter((b) => TYPES[b.type].tower && !b.work).map((b) => K.floors(b))), 3],
       hafen: ['ship', 'Leinen los', 'Baue einen Hafen', 1, 8000, (p, l) => l.filter((b) => b.type === 'hafen').length, 2],
       luft: ['plane', 'Abgehoben', 'Baue einen Flughafen', 1, 20000, (p, l) => l.filter((b) => b.type === 'flughafen').length, 3],
       forscher: ['flask-conical', 'Schlaue Köpfe', 'Erforsche fünf Stufen im Labor', 5, 8000, (p) => sum(Object.values(p.know || {}), Number), 2],

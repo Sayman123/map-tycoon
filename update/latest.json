@@ -1,11 +1,11 @@
 {
-  "version": "0.21.0",
-  "file": "game-0.21.0.json.gz",
-  "size": 1763069,
-  "sha256": "aae62e7ba53e9622587d1704248837291c02f4043451c96d63f1cf509739c86c",
+  "version": "0.22.0",
+  "file": "game-0.22.0.json.gz",
+  "size": 1775499,
+  "sha256": "2d28d03ecc30331a0d55ed2e79fcbf6fc9a238bb9c911aae7c1b05179cd783f5",
   "notes": [
-    "Großkunden: Schulen, Hotels, Krankenhäuser und andere schließen Lieferverträge mit dir ab",
-    "Pünktlich liefern bringt mehr Geld als der Markt und am Ende einen Bonus, zu spät kostet Strafe",
-    "Fristen von Aufträgen und Verträgen laufen nicht weiter, wenn das Spiel zu ist"
+    "Hochhäuser: Wohnturm und Büroturm wachsen Etage für Etage, mit Kran und Bauarbeitern",
+    "Mietshäuser renovieren und aufstocken, rundherum steht dann ein Gerüst",
+    "Mieter ziehen in große Häuser schneller ein"
   ]
 }
