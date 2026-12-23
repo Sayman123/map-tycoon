@@ -29,6 +29,7 @@
       auftrag50: ['clipboard-list', 'Auftragsprofi', 'Erledige 50 Aufträge', 50, 60000, (p) => p.done || 0, 3],
       handel: ['handshake', 'Gutes Geschäft', 'Schließe zehn Handel auf dem Markt ab', 10, 4000, (p) => p.trades, 1],
       lkw: ['truck', 'Eigene Flotte', 'Kaufe fünf LKW', 5, 3000, (p) => (p.trucks || []).length, 1],
+      paket: ['package-open', 'Es hat geklingelt', 'Stelle 1.000 Pakete zu', 1000, 6000, (p) => Math.floor(p.parcels || 0), 2],
       hafen: ['ship', 'Leinen los', 'Baue einen Hafen', 1, 8000, (p, l) => l.filter((b) => b.type === 'hafen').length, 2],
       luft: ['plane', 'Abgehoben', 'Baue einen Flughafen', 1, 20000, (p, l) => l.filter((b) => b.type === 'flughafen').length, 3],
       forscher: ['flask-conical', 'Schlaue Köpfe', 'Erforsche fünf Stufen im Labor', 5, 8000, (p) => sum(Object.values(p.know || {}), Number), 2],

@@ -1,12 +1,11 @@
 {
-  "version": "0.19.0",
-  "file": "game-0.19.0.json.gz",
-  "size": 1742797,
-  "sha256": "1127e1a914055f4300ab7d576299f8fd04838e3e526b2b75e990c4f55321d2ea",
+  "version": "0.20.0",
+  "file": "game-0.20.0.json.gz",
+  "size": 1753176,
+  "sha256": "d1d8a61f48c6531bb1f1b52f0743256aa16d23b9c81331f89b3590dd376f1e96",
   "notes": [
-    "Fuhrpark: Transporter, LKW, Kühlwagen und Sattelzug mit eigenen Modellen",
-    "Fahrer mit Talenten und Erfahrung, sie werden mit jeder Fahrt besser",
-    "Betriebshof mit Werkstatt und Tankstelle, freie Fahrzeuge verdienen Geld mit Fahrten für andere",
-    "Kühlwagen bringen Eis, Milch und Lebensmittel ganz frisch, Kunden zahlen dafür mehr"
+    "Onlineshop: Bau ein Paketzentrum, und die Leute bestellen bei dir im Internet",
+    "Lieferwagen fahren von Haus zu Haus, ein Bote trägt das Paket bis zur Tür",
+    "Versand wählen: gratis, normal oder express, und mehr Lieferwagen kaufen"
   ]
 }

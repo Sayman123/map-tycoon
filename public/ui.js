@@ -317,6 +317,7 @@
       if (t.line) h += lineBox(b, f); if (t.fleet) h += '<h3>Fuhrpark<span class="num">' + (S.me.trucks || []).length + ' von ' + V.slots(mine()) + ' Plätzen</span></h3><p class="sub">Freie Fahrzeuge mit Fahrer übernehmen von hier Fahrten für andere Firmen. Die Werkstatt repariert alles von allein.</p><button type="button" class="go big" data-do="toPool">' + icon('truck') + ' Zum Fuhrpark</button>';
       if (b.type === 'zentrale') h += '<p style="margin-top:12px">Bringt allen deinen Läden <b>' + (b.stage || 1) + ' % mehr Verkäufe</b> und wächst von allein mit deinem Vermögen.</p>';
       if (t.guests) h += guestBox(b, f);
+      if (t.web) h += webBox(b, f);
       if (needs) h += supplyBox(b, f);
       if (t.power === 'hub') h += hubBox(b, f);
       if (t.charge) h += chargeBox();
@@ -429,7 +430,14 @@
     return (near ? '<p class="warn">Schmutzige Luft in der Nähe kostet hier ' + near + ' % Kunden. Ein Filter in der Fabrik oder ein Stadtpark hilft.</p>' : '') + (d ? '<h3>Umwelt<span class="num">' + nf(N.dirty(f), 1) + ' Dreck</span></h3>' + (b.filter ? '<p class="sub">' + icon('leaf') + ' Der Filter hält zwei Drittel vom Dreck zurück.</p>' : '<button type="button" data-do="filter"' + (S.me.cash < cost ? ' disabled' : '') + '>' + icon('leaf') + ' Filter einbauen, ' + eur(cost) + '</button><p class="sub" style="margin-top:6px">Danach kommen zwei Drittel weniger Dreck aus dem Schornstein.</p>') : '');
   }
 
-  const V = E.motor;
+  const V = E.motor, SHOP = E.webshop;
+  /** Onlineshop: Pakete pro Minute, Lieferwagen und Versand. */
+  function webBox(b, f) {
+    const o = b.my.web || { all: 0, sent: 0, sum: 0 }, n = SHOP.vans(b), max = SHOP.most(b), pace = SHOP.pace(f), way = SHOP.ship(b.my), full = pace ? o.all / pace : 0;
+    return '<h3>Pakete<span class="num">' + nf(o.sent, 1) + ' pro Minute</span></h3><div class="vans"><img src="' + Models.picture('wagen:paket', S.me.color) + '" alt="" width="84" height="84"><div><b>' + n + (n === 1 ? ' Lieferwagen' : ' Lieferwagen') + '</b><small>' + (full > 1.02 ? 'Zu viel zu tun, Kunden warten' : full > 0.7 ? 'Gut ausgelastet' : 'Noch Platz für mehr Bestellungen') + '</small><div class="meter"><i' + (full > 1.02 ? ' class="low"' : '') + ' style="width:' + Math.min(100, full * 100).toFixed(0) + '%"></i></div></div></div><div class="wrap">' +
+      (n < max ? '<button type="button" data-do="buyVan"' + (S.me.cash < SHOP.VAN.cost ? ' disabled' : '') + '>' + icon('plus') + ' Noch ein Wagen, ' + eur(SHOP.VAN.cost) + '</button>' : '<span class="sub">' + (b.level < E.MAX_LEVEL ? 'Mehr Wagen passen erst nach dem Ausbau hin.' : 'Alle Plätze sind belegt.') + '</span>') + '<button type="button" data-do="seeVan">Zusehen</button>' + (n > 1 ? '<button type="button" class="quiet" data-do="sellVan">Einen verkaufen</button>' : '') + '</div>' +
+      '<h3>Versand</h3><div class="choice" role="group">' + Object.entries(SHOP.SHIP).map(([k, x]) => '<button type="button" data-do="shipping" data-v="' + k + '" aria-pressed="' + (x === way) + '">' + icon(x.icon) + '<b>' + x.name + '</b><small>' + (x.fee < 0 ? 'kostet dich ' + eur(-x.fee) : '+' + eur(x.fee) + ' je Paket') + '</small></button>').join('') + '</div><p class="sub">' + way.text + '</p>' + (o.sum >= 1 ? '<p class="sub">Schon ' + nf(Math.floor(o.sum)) + ' Pakete zugestellt.</p>' : '');
+  }
   /** Fuhrpark: eigene Fahrzeuge, ihre Fahrer und neue zum Kaufen. */
   function motorPool() {
     const l = S.me.trucks || [], max = V.slots(mine()), yard = V.yards(mine())[0], sum = yard ? l.reduce((s, t) => s + (t.until <= S.now ? V.earns(t) : 0), 0) : 0;
@@ -751,6 +759,8 @@
     async shares(d) { const r = await act('buyShares', { id: d.id, n: +d.n }); if (r.ok) toast(r.all ? E.RIVALS[d.id].name + ' gehört jetzt komplett dir!' : r.n + ' % von ' + E.RIVALS[d.id].name + ' gekauft.', r.all ? 'ziel' : 'geld'); }, async unshare(d) { const r = await act('sellShares', { id: d.id, n: +d.n }); if (r.ok) toast('Anteile für ' + eur(Math.round(r.sum)) + ' verkauft.', 'geld'); },
     async refill() { const r = await act('refill', { id: ui.id, own: ui.rent ? false : undefined }); if (r.ok) toast('Der LKW ist unterwegs. Ankunft in etwa ' + time(r.ms) + '.', 'geld'); },
     buyTruck: (d) => act('buyTruck', { k: d.k || 'lkw' }, V.CARS[d.k || 'lkw'].name + ' gekauft.'), async sellTruck(d) { const r = await act('sellTruck', { id: d.id }); if (r.ok) { ui.car = null; toast('Verkauft für ' + eur(r.sum) + '.', 'geld'); render(); } }, car: (d) => { ui.car = ui.car === d.id ? null : d.id; render(); }, async hireDriver(d) { const r = await act('hireDriver', { id: d.id, who: d.w }); if (r.ok) toast(r.name + ' fährt jetzt für dich.', 'ziel'); }, fireDriver: (d) => act('fireDriver', { id: d.id }), fixTruck: (d) => act('fixTruck', { id: d.id }, 'Wieder wie neu.'), jobsOff: (d) => act('jobsOff', { id: d.id, off: !!d.v }), toPool: () => open('firms', { part: 'lkw' }),
+    buyVan: () => act('buyVan', { id: ui.id }, 'Ein neuer Lieferwagen ist da.'), sellVan: () => act('sellVan', { id: ui.id }), shipping: (d) => act('shipping', { id: ui.id, v: d.v }),
+    seeVan: () => { const p = Courier.where(ui.id), b = mine().find((x) => x.id === ui.id); if (p) GameMap.fly(p, 18.6, 55); else if (b) { GameMap.fly(b.pos, 17, 55); toast('Gleich fährt der nächste Wagen los.'); } },
     watch: (d) => { const p = Cargo.where(d.id), s = S.shipments.find((x) => x.id === d.id); const v = Cargo.look(d.id); if (v) GameMap.fly(v.pos, 20, 52, v.turn); else if (s) GameMap.fly(p || s.from, 17.6, 55); },
     order: (d) => act('order', { id: ui.id, good: d.g, qty: +val('qBuy') }, 'Bestellt. Die Lieferung ist unterwegs.'),
     async dump(d) { const r = await act('dump', { id: ui.id, good: d.g, qty: +val('qty') }); if (r.ok) toast('Verkauft für ' + eur(Math.round(r.sum)), 'geld'); },

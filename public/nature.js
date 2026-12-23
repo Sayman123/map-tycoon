@@ -43,6 +43,7 @@
     const stars = (b) => (b.stars ? 1 + (mean(b.stars) - 3.5) * 0.08 : 1);
     function aim(b) {
       const t = TYPES[b.type], goods = Object.keys(t.sell || t.in || {}).filter((g) => g !== 'strom'), full = goods.filter((g) => (b.stock[g] || 0) >= 1 || (b.stock[g] || 0) > 0.05 * (t.sell || t.in)[g]).length / Math.max(1, goods.length);
+      if (b.web && b.web.all > 0.1) return [clamp(4.2 - (b.price - 1) * 5.5 + (b.ship === 'gratis' ? 0.5 : b.ship === 'express' ? -0.4 : 0), 1, 5), clamp(1 + 4 * full, 1, 5), clamp(1 + 3.7 * b.web.sent / b.web.all + (b.ship === 'express' ? 0.3 : 0), 1, 5)];
       return [clamp(4.2 - (b.price - 1) * 5.5, 1, 5), clamp(1 + 4 * full, 1, 5), clamp((t.staff ? 1 + 3.6 * Math.min(1, staffFactor(b)) + Math.max(0, staffFactor(b) - 1) * 1.6 : 4.3), 1, 5)];
     }
     function step(w, m) {
