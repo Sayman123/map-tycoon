@@ -4,7 +4,7 @@ const Models = (() => {
   const TAU = Math.PI * 2;
   // ---------- Modellbaukasten ----------
   /** T = Firmen- oder Lackfarbe, U = zweite Farbe (Hose), G = Glas */
-  const hex = (c) => (c === 'T' ? [-1, 0, 0] : c === 'U' ? [-2, 0, 0] : c === 'G' ? [-4, 0, 0] : [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255));
+  const hex = (c) => (c === 'T' ? [-1, 0, 0] : c === 'U' ? [-2, 0, 0] : c === 'G' ? [-4, 0, 0] : c === 'L' ? [-5, 0, 0] : [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255));
   class Mesh {
     constructor(pivot) { this.v = []; this.pivot = pivot || 0; this.part = 0; this.tf = null; }
     tri(a, b, c, n, col) {
@@ -232,11 +232,28 @@ const Models = (() => {
 
 
   const UNITS = { solar: panel, solar2: panel2, solar3: tracker, wind1: smallTurbine, wind: turbine, wind3: bigTurbine };
+  /** Flaches Solarmodul fürs Dach, leicht nach vorn geneigt. */
+  function roofPanel(cell, line) {
+    const m = new Mesh(); for (const s of [-1, 1]) m.box(s * 0.9, 0.55, 0, 0.09, 0.09, 0.62, '#8d989e').box(s * 0.9, -0.75, 0, 0.09, 0.09, 0.2, '#8d989e');
+    return m.lean(0, 0.36, 0.3, (q) => { q.box(0, 0, 0.32, 2.4, 1.9, 0.07, '#dfe5e8').box(0, 0, 0.39, 2.3, 1.8, 0.02, cell); for (let i = 1; i < 6; i++) q.box(-1.15 + i * 0.383, 0, 0.405, 0.03, 1.8, 0.01, line); for (let i = 1; i < 4; i++) q.box(0, -0.9 + i * 0.45, 0.405, 2.3, 0.03, 0.01, line); });
+  }
+
+  // ---------- Licht ----------
+  /** Laterne, Arm zeigt nach +y zur Straße. */
+  function lamp() {
+    const m = new Mesh(), c = '#46545e'; m.cyl('z', 0, 0, 0, 0.16, 0.12, 0.5, c, 8).cyl('z', 0, 0, 0.5, 0.075, 0.055, 4.6, c, 8); for (let i = 0; i < 4; i++) { const a = i / 4 * 1.4, b = (i + 1) / 4 * 1.4, y = (t) => 0.9 * (1 - Math.cos(t)), z = (t) => 5.1 + 0.42 * Math.sin(t); m.lean(y(a), z(a), Math.atan2(z(b) - z(a), y(b) - y(a)), (q) => q.cyl('y', 0, y(a), z(a), 0.05, 0.05, Math.hypot(y(b) - y(a), z(b) - z(a)) + 0.03, c, 6)); }
+    return m.box(0, 1.1, 5.44, 0.3, 0.75, 0.1, c).box(0, 1.1, 5.37, 0.24, 0.62, 0.07, 'L');
+  }
+  /** Lichtkreis am Boden, außen durchsichtig. */
+  function light(r) { const m = new Mesh(), n = 24, R = [[0, 0.55], [0.3, 0.4], [0.62, 0.15], [1, 0]]; for (let j = 0; j < 3; j++) for (let i = 0; i < n; i++) { const p = (k, t) => [Math.cos(t / n * TAU) * R[k][0] * r, Math.sin(t / n * TAU) * R[k][0] * r, 0.05, 0, 0, 1, -6, R[k][1], 0, 0], a = p(j, i), b = p(j + 1, i), c = p(j + 1, i + 1), d = p(j, i + 1); m.v.push(...a, ...b, ...c, ...a, ...c, ...d); } return m; }
+  /** Scheinwerferkegel vor dem Auto. */
+  function beam() { const m = new Mesh(), S = [[2.2, 0.75, 0.75], [5, 1.5, 0.5], [9, 2.5, 0.2], [14, 3.4, 0]]; for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { const p = (k, e) => [e ? s * S[k][1] : 0, S[k][0], 0.06, 0, 0, 1, -6, e ? 0 : S[k][2], 0, 0], a = p(i, 0), b = p(i, 1), c = p(i + 1, 1), d = p(i + 1, 0); m.v.push(...a, ...b, ...c, ...a, ...c, ...d); } return m; }
+
   const pictures = {};
   /** Kleines Bild eines Modells für die Oberfläche: schräg von vorne, hintere Flächen zuerst gemalt. */
   function picture(k, paint) {
     const id = k + paint; if (pictures[id]) return pictures[id];
-    const m = (UNITS[k] || (typeof Buildings !== 'undefined' && Buildings.LIST[k]) || { lkw: lorry, depot, eiswagen: iceTruck, brunnen: well }[k] || storage)(), v = m.v, S = 432, cv = document.createElement('canvas'), g = cv.getContext('2d'), a = -0.55, sa = Math.sin(a), ca = Math.cos(a), up = 0.42, su = Math.sin(up), cu = Math.cos(up), T = hex(paint), faces = [];
+    const m = (UNITS[k] || (typeof Buildings !== 'undefined' && Buildings.LIST[k]) || { lkw: lorry, depot, eiswagen: iceTruck, roof1: () => roofPanel('#24508f', '#8fb0d8'), roof2: () => roofPanel('#141c33', '#4c5b86'), brunnen: well }[k] || storage)(), v = m.v, S = 432, cv = document.createElement('canvas'), g = cv.getContext('2d'), a = -0.55, sa = Math.sin(a), ca = Math.cos(a), up = 0.42, su = Math.sin(up), cu = Math.cos(up), T = hex(paint), faces = [];
     const cam = (x, y, z) => { const r = x * ca - y * sa, d = x * sa + y * ca; return [r, -(z * cu + d * su), d * cu - z * su]; };
     const low = m.pivot ? m.pivot * 0.42 : -1; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     for (let i = 0; i < v.length; i += 30) {
@@ -257,5 +274,5 @@ const Models = (() => {
     return pictures[id] = out.toDataURL();
   }
 
-  return { UNITS, picture, hex, shadow, Mesh, iceTruck, person, PEOPLE, car, CARS, lorry, depot, vault, bush, leafTree, loft, storage, well, front };
+  return { roof1: () => roofPanel('#24508f', '#8fb0d8'), roof2: () => roofPanel('#141c33', '#4c5b86'), lamp, light, beam, UNITS, picture, hex, shadow, Mesh, iceTruck, person, PEOPLE, car, CARS, lorry, depot, vault, bush, leafTree, loft, storage, well, front };
 })();

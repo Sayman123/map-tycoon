@@ -190,8 +190,23 @@ const GameMap = (() => {
       f.push({ type: 'Feature', properties: { id: h.id, c: tint(KIND[kind], (Math.abs(one.pos[0] * 1e6 | 0) % 5 - 2) * 5), h: h.height + 0.45, b: Math.max(h.base, h.height - Math.min(2.2, h.height * 0.3)) }, geometry: { type: 'Polygon', coordinates: h.hull } });
       if (h.firma && !h.twin && kind === 'gewerbe') s.push({ type: 'Feature', properties: { id: h.id, n: h.label, icon: 'sale|' + E.TYPES[h.firma].icon + '|#2f75b8' }, geometry: { type: 'Point', coordinates: h.pos } });
     }
-    if (!force && sig === paintKinds.sig) return; paintKinds.sig = sig; map.getSource('kinds').setData(fc(f)); map.getSource('shops').setData(fc(s));
+    if (!force && sig === paintKinds.sig) return; paintKinds.sig = sig; houseRev++; map.getSource('kinds').setData(fc(f)); map.getSource('shops').setData(fc(s));
   }
+  /** Häuser im Umkreis (km) für die Fenster: Umriss, Höhe und wie viele Fenster nachts leuchten. */
+  const LIT = { bewohnt: 0.52, leer: 0, gewerbe: 0.3, gesperrt: 0.16, mine: 0.6 };
+  function housesNear(mid, km) {
+    const saved = new Map((world.houses || []).map((h) => [Math.round(h.pos[0] * 2e4) + ',' + Math.round(h.pos[1] * 2e4), h])), out = [], n = 2 ** 14, lat = (v) => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI;
+    for (const k of shown) {
+      const [x, y] = k.split('/').map(Number), a = x / n * 360 - 180 + 1e-7, b = (x + 1) / n * 360 - 180 - 1e-7, t = lat(y) - 1e-7, u = lat(y + 1) + 1e-7;
+      for (const h of parts.get(k) || []) {
+        if (h.art === 'klein' || !h.pos || E.distKm(h.pos, mid) > km) continue; const one = h.twin || h, kind = h.art === 'teil' ? 'gesperrt' : kindOf(one, saved); let ring = h.ring;
+        if (kind === 'mine') { const m = ring.length - 1, cx = ring.slice(1).reduce((s, p) => s + p[0], 0) / m, cy = ring.slice(1).reduce((s, p) => s + p[1], 0) / m; ring = ring.map((p) => [cx + (p[0] - cx) * 1.032, cy + (p[1] - cy) * 1.032]); }
+        const r = h.ring; out.push({ ring, pos: h.pos, base: h.base, height: h.height, seed: Math.abs(one.pos[0] * 7919 + one.pos[1] * 104729) % 1, lit: LIT[kind] === undefined ? 0.2 : LIT[kind], shop: kind === 'gewerbe' || !!h.firma, skip: (i) => { const p = r[i], q = r[i + 1]; return (p[0] <= a && q[0] <= a) || (p[0] >= b && q[0] >= b) || (p[1] >= t && q[1] >= t) || (p[1] <= u && q[1] <= u); } });
+      }
+    }
+    return out;
+  }
+  let houseRev = 0;
   function kinds(on) { kindsOn = on; if (on) { shown = []; readKinds(); } else for (const k of ['kinds', 'shops']) map.getSource(k).setData(empty); }
   /** Haus unter dem Mauszeiger, samt Art, für die Spielregeln verpackt. */
   function knownHouse(point) {
@@ -267,5 +282,5 @@ const GameMap = (() => {
     if (on && !map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>' });
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.2 } : null);
   }
-  return { KIND, kinds, clash, get kindsOn() { return kindsOn; }, init, blocked, range, setWorld, setShips, reroute, ghost, fly, idle, terrain, get map() { return map; } };
+  return { housesNear, get houseRev() { return houseRev; }, KIND, kinds, clash, get kindsOn() { return kindsOn; }, init, blocked, range, setWorld, setShips, reroute, ghost, fly, idle, terrain, get map() { return map; } };
 })();

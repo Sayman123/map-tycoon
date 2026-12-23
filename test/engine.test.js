@@ -69,7 +69,20 @@ test('Strom eines Spielers versorgt die Fabrik eines anderen', () => {
   for (const p of [a, b]) { w.players[p].starter = false; w.players[p].cash = 1e5; }
   const s = ok(E.command(w, a, 'build', { type: 'stromspeicher', pos: [12.2, 53.3] })).id; w.buildings[s].mode = 'lager'; w.buildings[s].stock.strom = 20;
   ok(E.command(w, a, 'offer', { id: s, good: 'strom', qty: 10, price: 39 })); ok(E.command(w, b, 'build', { type: 'mine', pos: [12.3, 53.3] }));
+  for (const o of Object.values(w.offers)) if (o.seller === E.NPC) delete w.offers[o.id]; w.npcAt = 1e15;   // sonst kauft die Mine mal beim billigeren Händler
   const c = w.players[a].earned; run(w, 5); assert.ok(w.players[a].earned > c + 15);
+});
+test('Wetter, Solardach und Ladepark', () => {
+  let sun = 0, wind = 0; for (let i = 0; i < 4000; i++) { const x = E.weather([i * 7.3 % 360 - 180, i * 3.1 % 110 - 50], 1.8e12 + i * 1e5); sun += x.sun; wind += x.wind; assert.ok(x.cloud >= 0 && x.cloud <= 1 && x.sun > 0.4); }
+  assert.ok(Math.abs(sun / 4000 - 1) < 0.08 && Math.abs(wind / 4000 - 1) < 0.08, sun / 4000 + ' ' + wind / 4000);
+  assert.ok(Math.abs(E.cloudAt([13, 52], 1.8e12) - E.cloudAt([13, 52], 1.8e12 + 1000)) < 0.02);
+  const w = fresh(), p = player(w, 'Anna'); w.players[p].starter = false; w.players[p].cash = 1e5;
+  const park = ok(E.command(w, p, 'build', { type: 'ladepark', pos: BERLIN })).id; run(w, 5); const b = w.buildings[park]; assert.ok(b.rev > b.exp && b.exp > 0);
+  assert.equal(E.command(w, p, 'roof', { id: park }).ok, false);
+  const grid = b.rev - b.exp, hub = ok(E.command(w, p, 'build', { type: 'stromspeicher', pos: [BERLIN[0] + 0.01, BERLIN[1]] })).id; w.buildings[hub].mode = 'lager'; w.buildings[hub].stock.strom = 50; run(w, 8); assert.ok(b.rev - b.exp > grid * 1.6);
+  const k = 1 / (111320 * Math.cos(BERLIN[1] * Math.PI / 180)), y = 1 / 110540, ring = [[-10, -8], [10, -8], [10, 8], [-10, 8], [-10, -8]].map(([a, c]) => [BERLIN[0] + a * k, BERLIN[1] + c * y]);
+  Object.assign(b, { house: { ring, height: 12 } }); const cash = w.players[p].cash, cost = E.roofCost(b, 1); ok(E.command(w, p, 'roof', { id: park })); assert.ok(cost > 100 && Math.abs(cash - w.players[p].cash - cost) < 1); ok(E.command(w, p, 'roof', { id: park })); assert.equal(E.command(w, p, 'roof', { id: park }).ok, false);
+  const noon = (12 - BERLIN[0] / 15) / 24 * E.DAY_MS; assert.ok(E.roofOutput(b, noon) > 0 && E.roofOutput(b, noon + E.DAY_MS / 2) === 0);
 });
 test('Unsinnige Eingaben ändern nichts', () => {
   const w = fresh(), p = player(w, 'Anna'); ok(E.command(w, p, 'start', { type: 'eiswagen', pos: BERLIN }));

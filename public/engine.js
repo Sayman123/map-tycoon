@@ -51,6 +51,7 @@
     mietshaus:  { name: 'Mietshaus',         group: 'Wohnen', cost: 1500, icon: 'building-2', rent: 4.5, text: 'Kaufe ein Wohnhaus und vermiete es. Wer schon drin wohnt, kann bleiben.' },
 
     stromspeicher:{ name: 'Stromspeicher',   group: 'Strom', cost: 900, icon: 'battery-charging', out: { strom: 1 }, power: 'hub', text: 'Sammelt den Strom deiner Solarpanels und Windräder. Die stellst du danach selbst auf Felder in der Nähe.' },
+    ladepark:   { name: 'Ladepark',          group: 'Strom', cost: 1600, icon: 'plug-zap', charge: 0.42, text: 'Vier Ladesäulen für Elektroautos. Mit eigenem Strom aus deinem Speicher verdienst du am meisten.' },
     brunnen:    { name: 'Brunnen',           group: 'Wasser', cost: 700, icon: 'droplets', out: { wasser: 9 }, text: 'Kleiner Anfang mit Trinkwasser, ganz ohne Strom.' },
     wasserwerk: { name: 'Wasseraufbereitung', group: 'Wasser', cost: 2500, icon: 'droplets', out: { wasser: 60 }, in: { strom: 0.15 }, text: 'Trinkwasser für Haushalte, Läden und Fabriken.' },
 
@@ -74,7 +75,7 @@
     wind:   { kind: 'wind', stage: 2, next: 'wind3', name: 'Windrad', many: 'Windräder', cost: 1300, rate: 0.7, even: 1, gap: 60, step: 75, icon: 'fan', text: 'Braucht 60 m Abstand zum nächsten.' },
     wind3:  { kind: 'wind', stage: 3, name: 'Großwindrad', many: 'Großwindräder', cost: 3800, rate: 1.9, even: 0.7, gap: 110, step: 125, icon: 'fan', text: 'Ragt in den stetigen Wind weit oben. Braucht 110 m Abstand.' },
   };
-  const HUB_KM = 0.8;
+  const HUB_KM = 0.8, CHARGE = 1.65;  // CHARGE = Aufschlag an der Ladesäule
   const maxUnits = (b) => 40 + 40 * b.level;
 
   const GOALS = [
@@ -167,21 +168,39 @@
   const localPrice = (good, site, now) => GOODS[good].price * goodFactor(good, site.country, now) * Math.sqrt(site.wealth);
   const worldPrice = (good, site, now) => GOODS[good].price * goodFactor(good, site.country, now);
 
-  function sunAt(pos, now) {
+  /** Höhe der Sonne: 1 = senkrecht oben, 0 = Horizont, negativ = Nacht. */
+  function sunHeight(pos, now) {
     const h = ((now % DAY_MS) / DAY_MS * 24 + pos[0] / 15 - 12) * 15 * rad;
     const yearDay = (now / 86400000 + 10) % 365.25;
     const decl = -23.44 * rad * Math.cos(yearDay / 365.25 * 2 * Math.PI);
-    return Math.max(0, Math.sin(pos[1] * rad) * Math.sin(decl) + Math.cos(pos[1] * rad) * Math.cos(decl) * Math.cos(h));
+    return Math.sin(pos[1] * rad) * Math.sin(decl) + Math.cos(pos[1] * rad) * Math.cos(decl) * Math.cos(h);
+  }
+  const sunAt = (pos, now) => Math.max(0, sunHeight(pos, now));
+
+  // Wetter: weiches Rauschen über Ort und Zeit. Überall gleich berechenbar, deshalb muss nichts gespeichert werden.
+  const grain = (x, y, t, k) => { let h = Math.imul(((x % 720) + 720) % 720, 374761393) ^ Math.imul(y + 999, 668265263) ^ Math.imul(t, 1274126177) ^ Math.imul(k, 1597334677); h = Math.imul(h ^ h >>> 13, 1274126177); h = Math.imul(h ^ h >>> 15, 2246822519); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+  function smooth(x, y, t, k) {
+    const X = Math.floor(x), Y = Math.floor(y), T = Math.floor(t), e = (v) => v * v * (3 - 2 * v), a = e(x - X), b = e(y - Y), c = e(t - T); let s = 0;
+    for (let i = 0; i < 8; i++) s += grain(X + (i & 1), Y + (i >> 1 & 1), T + (i >> 2), k) * (i & 1 ? a : 1 - a) * (i & 2 ? b : 1 - b) * (i & 4 ? c : 1 - c);
+    return s;
+  }
+  /** Bewölkung von 0 bis 1. Gebiete sind einige hundert Kilometer groß und ändern sich etwa alle fünf Minuten. */
+  const cloudAt = (pos, now) => { const t = now / DAY_MS; return clamp((smooth(pos[0] / 6, pos[1] / 4, t * 1.7, 1) * 0.68 + smooth(pos[0] / 2, pos[1] / 1.4, t * 2.6, 2) * 0.32 - 0.24) * 1.75, 0, 1); };
+  /** Wetter an einem Ort. sun und wind sind die Faktoren für Solar und Windkraft, im langen Mittel etwa 1. */
+  function weather(pos, now) {
+    const cloud = cloudAt(pos, now), gust = smooth(pos[0] / 7, pos[1] / 5, now / DAY_MS * 2.1, 3), year = Math.cos(((now / 86400000 + 10) % 365.25) / 365.25 * 2 * Math.PI) * (pos[1] < 0 ? -1 : 1), cold = Math.abs(pos[1]) + year * 14 > 60;
+    const rain = clamp((cloud - 0.7) / 0.25, 0, 1), wind = 0.45 + gust * 0.9 + cloud * 0.25, storm = rain > 0.3 && wind > 1.22, kind = storm ? 'sturm' : rain > 0 ? (cold ? 'schnee' : 'regen') : cloud > 0.52 ? 'wolken' : cloud > 0.22 ? 'heiter' : 'klar';
+    return { kind, name: storm && cold ? 'Schneesturm' : { sturm: 'Sturm', schnee: 'Schnee', regen: 'Regen', wolken: 'Bewölkt', heiter: 'Leicht bewölkt', klar: 'Klar' }[kind], cloud, rain, snow: rain > 0 && cold, storm, wind, sun: 1.45 - 0.95 * cloud };
   }
   function efficiency(b, now) {
     const t = TYPES[b.type];
     if (t.power === 'hub') return unitOutput(b, now).total / power(b);
     return climateFit(b.type, b.pos);
   }
-  const windAt = (b, now) => b.wind * (0.8 + 0.4 * Math.abs(Math.sin(now / 200000 + b.pos[0])));
+  const windAt = (b, now) => b.wind * weather(b.pos, now).wind;
   /** Aktuelle Leistung aller Panels und Windräder eines Speichers in MWh pro Minute. */
   function unitOutput(b, now) {
-    const by = {}, sum = { solar: 0, wind: 0 }, count = { solar: 0, wind: 0 }, sun = sunAt(b.pos, now), wind = windAt(b, now);
+    const by = {}, sum = { solar: 0, wind: 0 }, count = { solar: 0, wind: 0 }, sky = weather(b.pos, now), sun = sunAt(b.pos, now) * sky.sun, wind = b.wind * sky.wind;
     for (const u of b.units || []) by[u[0]] = (by[u[0]] || 0) + 1;
     for (const k in by) { const u = UNITS[k]; count[u.kind] += by[k]; sum[u.kind] += by[k] * u.rate * Math.pow(u.kind === 'solar' ? sun : wind, u.even); }
     return { by, solar: count.solar, wind: count.wind, total: sum.solar + sum.wind, sunPower: sum.solar, windPower: sum.wind };
@@ -209,9 +228,15 @@
   function owned(w, pid) { return w.byOwner.get(pid) || []; }
   function buildCost(type, site, sizeBonus) { return Math.round(TYPES[type].cost * site.ground * (sizeBonus || 1)); }
   const unitCost = (b, k) => Math.round(UNITS[k].cost * siteGround(b));
+  // Solardach auf einem eigenen echten Haus. Stufe 1 und 2 nehmen dieselben Module wie auf dem Feld, nur flach verlegt.
+  const ROOF = ['', 'solar', 'solar2'];
+  const roofPanels = (b) => { const f = b.house && footprint(b.house, b.pos); return f ? clamp(Math.floor(f.area / 14), 4, 60) : 0; };
+  function roofCost(b, stage) { return Math.round(roofPanels(b) * (UNITS[ROOF[stage]].cost - (b.roof ? UNITS[ROOF[b.roof]].cost : 0)) * siteGround(b) * 0.8); }
+  /** Strom vom Dach in MWh pro Minute. */
+  const roofOutput = (b, now, stage) => { const s = stage || b.roof; return s ? roofPanels(b) * UNITS[ROOF[s]].rate * 0.9 * sunAt(b.pos, now) * weather(b.pos, now).sun : 0; };
   const siteGround = (b) => 0.5 + b.demand * b.wealth * 0.35;
   function upgradeCost(b) { return Math.round(b.base * b.level * 0.8); }
-  function value(b) { let v = b.base; for (let l = 1; l < b.level; l++) v += b.base * l * 0.8; for (const u of b.units || []) v += unitCost(b, u[0]); return Math.round(v); }
+  function value(b) { let v = b.base; for (let l = 1; l < b.level; l++) v += b.base * l * 0.8; for (const u of b.units || []) v += unitCost(b, u[0]); if (b.roof) v += roofPanels(b) * UNITS[ROOF[b.roof]].cost * siteGround(b) * 0.8; return Math.round(v); }
   function netWorth(w, pid) { return Math.round(w.players[pid].cash + (w.players[pid].trucks || []).length * TRUCK.cost * 0.5 + owned(w, pid).reduce((s, b) => s + value(b), 0)); }
   function power(b) { return (1 + (b.level - 1) * 0.75) * (b.size || 1); }
   function capacity(b, good) {
@@ -509,7 +534,7 @@
     for (const pid in w.players) for (const b of owned(w, pid)) {
       active.push(b); b.revNow = 0; b.expNow = 0;
       const t = TYPES[b.type];
-      for (const g of Object.keys(t.sell || (b.mode === 'haushalte' && t.out) || {})) { const k = key(b, g, 0, 0); rivals.set(k, (rivals.get(k) || 0) + 1); }
+      for (const g of t.charge ? ['laden'] : Object.keys(t.sell || (b.mode === 'haushalte' && t.out) || {})) { const k = key(b, g, 0, 0); rivals.set(k, (rivals.get(k) || 0) + 1); }
     }
     const share = (b, g) => {
       let n = 0;
@@ -563,6 +588,11 @@
             b.stock[g] -= q; b.revNow += q * localPrice(g, b, now) * b.price;
           }
           if (empty) b.why = empty === n ? 'Ausverkauft.' : 'Einige Waren sind ausverkauft.';
+        }
+        if (b.roof) { const sum = roofOutput(b, now) * m * sellPrice(b, 'strom', now); b.revNow += sum; p.utility += sum; }
+        if (t.charge) {
+          const want = t.charge * b.demand * pw * Math.pow(b.price, -2.2) * share(b, 'laden') * m, q = want - drawPower(w, p, b, want);
+          b.revNow += q * localPrice('strom', b, now) * CHARGE * b.price; p.utility += q; if (q < want * 0.5) b.why = 'Kein Geld für Strom.';
         }
         if (pw <= 0) b.why = 'Ohne Personal steht hier alles still. Stell jemanden ein.';
         p.cash += b.revNow; p.earned += b.revNow;
@@ -705,6 +735,12 @@
       if (!plan.list.length) fail(plan.tight === plan.count ? 'Die nächste Stufe braucht mehr Abstand. Bau dafür einige ab oder stell sie woanders auf.' : 'Dafür reicht dein Geld nicht.');
       pay(p, plan.cost); for (const i of plan.list) b.units[i] = [plan.to, b.units[i][1], b.units[i][2]]; w.rev++;
       return { n: plan.list.length };
+    },
+    roof(w, p, a) {
+      const b = mine(w, p, a.id), s = (b.roof || 0) + 1;
+      if (!b.house) fail('Solardächer gehen nur auf echten Häusern.');
+      if (!ROOF[s]) fail('Auf dem Dach liegt schon die beste Stufe.');
+      pay(p, roofCost(b, s)); b.roof = s; w.rev++;
     },
     undoUnit(w, p, a) {
       const b = mine(w, p, a.id);
@@ -944,12 +980,12 @@
     if (sinceRev !== w.rev) v.world = {
       depots: Object.values(w.depots),
       players: Object.values(w.players).map((q) => ({ id: q.id, name: q.name, color: q.color })),
-      buildings: Object.values(w.buildings).map((b) => ({ id: b.id, owner: b.owner, type: b.type, pos: b.pos, level: b.level, name: b.name, city: b.city, country: b.country, sale: b.sale, size: b.size, house: b.house, houseId: b.houseId, units: b.units, worth: value(b) })),
+      buildings: Object.values(w.buildings).map((b) => ({ id: b.id, owner: b.owner, type: b.type, pos: b.pos, level: b.level, name: b.name, city: b.city, country: b.country, sale: b.sale, size: b.size, house: b.house, houseId: b.houseId, units: b.units, roof: b.roof, worth: value(b) })),
       houses: Object.values(w.houses).filter((h) => h.used || h.buyer || h.gen).map((h) => ({ id: h.id, pos: h.pos, units: h.units, kind: h.kind, seed: h.seed, gen: h.gen, left: h.left, up: h.up, buyer: h.buyer, used: h.used, art: h.art, firma: h.firma, label: h.label, size: h.size, ring: h.ring, height: h.height })),
     };
     v.rank = Object.values(w.players).map((q) => [q.id, netWorth(w, q.id), owned(w, q.id).length]).sort((a, b) => b[1] - a[1]).slice(0, 50);
     return v;
   }
 
-  return { DEPOTS, TRUCK, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
+  return { sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, TRUCK, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
 });

@@ -1,14 +1,14 @@
 {
-  "version": "0.6.0",
-  "file": "game-0.6.0.json.gz",
-  "size": 1487554,
-  "sha256": "23f02dd7987c6395eecdd8e387fc58701b9342e141ce26d6f795f92e763431b4",
+  "version": "0.7.0",
+  "file": "game-0.7.0.json.gz",
+  "size": 1506505,
+  "sha256": "1ee1fa1732ace5d63240cd220134d8dd975784d984d3ff577cdb2c1dd4800ced",
   "notes": [
-    "Läden bestellen mit einem Knopf bei drei Großlagern, der LKW fährt sichtbar zu dir",
-    "Eigene LKW kaufen oder für die Lieferung mieten",
-    "Alle Gebäude mit neuen, schöneren Modellen, auch als Bilder im Baumenü",
-    "Autos und Leute bleiben nach dem Raus- und Reinzoomen dieselben",
-    "Fußgänger bleiben auf dem Gehweg und warten auf Autos",
-    "Sonnenfolger drehen sich jetzt wirklich zur Sonne"
+    "Tag und Nacht mit Laternen, Scheinwerfern und leuchtenden Fenstern",
+    "Wetter: Sonne, Wolken, Regen, Schnee und Sturm wirken auf Solar und Wind",
+    "Solardach auf eigenen Häusern, in zwei Stufen",
+    "Ladepark für Elektroautos",
+    "Echte Häuser haben jetzt Fenster und Türen",
+    "Aufgeräumtes Baumenü mit Symbolen und Schalter für die Karte unter Mehr"
   ]
 }

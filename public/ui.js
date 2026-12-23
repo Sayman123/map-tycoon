@@ -5,7 +5,7 @@
   const COLORS = ['#d93a26', '#e87a1d', '#17744d', '#0e8f9c', '#2f5fc4', '#7446b5', '#c02f78', '#5a4632'];
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   const nf = (n, d) => Number(n).toLocaleString('de-DE', { maximumFractionDigits: d || 0 });
-  const eur = (n) => nf(n, Math.abs(n) < 10 && n % 1 ? 2 : 0) + ' €';
+  const eur = (n) => nf(n, Math.abs(n) < 10 && n % 1 ? 2 : 0) + '\u00a0€';
   const signed = (n) => ((n = Math.round(n)) > 0 ? '+' : n < 0 ? '−' : '') + nf(Math.abs(n)) + ' €';
   const icon = (n) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>';
   const badge = (n, c) => '<span class="badge" style="background:' + esc(c || '#52697a') + '">' + icon(n) + '</span>';
@@ -107,13 +107,15 @@
     const t = document.createElement('template'); t.innerHTML = html; morph(el, t.content);
   }
 
+  const SKY = { sturm: 'cloud-lightning', schnee: 'cloud-snow', regen: 'cloud-rain', wolken: 'cloudy' };
   function render() {
     if (!S) return;
     const flow = mine().reduce((s, b) => s + b.my.rev - b.my.exp, 0);
     $('cash').textContent = eur(Math.floor(S.me.cash)); $('flow').textContent = signed(flow) + ' pro Minute'; $('flow').className = flow < 0 ? 'neg' : '';
     $('flag').style.background = S.me.color; $('firm').textContent = S.me.name;
     const lng = booted ? GameMap.map.getCenter().lng : 0, h = (((S.now % E.DAY_MS) / E.DAY_MS * 24 + lng / 15) % 24 + 24) % 24;
-    $('clock').textContent = 'Spielzeit hier ' + String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
+    const at = booted ? GameMap.map.getCenter().toArray() : [0, 0], w = E.weather(at, S.now), dark = E.sunHeight(at, S.now) < -0.05;
+    paint($('clock'), icon(SKY[w.kind] || (w.kind === 'klar' ? (dark ? 'moon' : 'sun') : dark ? 'cloud-moon' : 'cloud-sun')) + ' ' + String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0') + ' Uhr, ' + w.name, 'clock');
     const g = S.me.goal; $('goal').hidden = !g || !!S.me.starter;
     if (g) $('goal').innerHTML = '<b>Ziel ' + g.nr + ' von ' + g.of + ', Belohnung ' + eur(g.reward) + '</b>' + esc(g.text);
     if (ui.view === 'chat') seenChat = S.chat.length ? S.chat[S.chat.length - 1].t : 0;
@@ -145,13 +147,14 @@
     return '<button type="button" data-do="upgradeUnits" data-k="' + k + '"' + (n ? '' : ' disabled') + '>' + icon('arrow-up') + ' ' + (n || p.count) + ' ' + ((n || p.count) === 1 ? u.name : u.many) + ' zu Stufe ' + to.stage + (n ? ', ' + eur(p.cost) : p.tight === p.count ? ', zu wenig Abstand' : ', ' + eur(p.each) + ' pro Stück') + '</button>';
   }).join('');
   const hubList = () => { const l = mine().filter((b) => b.type === 'stromspeicher'); return l.length ? '<h3>An deinen Speichern aufstellen</h3>' + l.map((b) => firmCard(b, (b.units || []).length + ' Anlagen', 'Antippen, um Panels und Windräder aufzustellen')).join('') : ''; };
-  const head = (t, ic, color) => '<div class="head">' + (ic ? badge(ic, color) : '') + '<h2>' + esc(t) + '</h2><button type="button" class="x" data-do="close" aria-label="Schließen">' + icon('x') + '</button></div>';
+  const head = (t, ic, color, pic) => '<div class="head">' + (pic ? '<img src="' + Models.picture(pic, color) + '" alt="" width="56" height="56">' : ic ? badge(ic, color) : '') + '<h2>' + esc(t) + '</h2><button type="button" class="x" data-do="close" aria-label="Schließen">' + icon('x') + '</button></div>';
   function open(view, more) { stopPlacing(); ui = Object.assign({ view }, more); render(); }
   function close() { ui = { view: null }; $('panel').hidden = true; }
   const recipe = (t) => {
     const list = (o) => Object.entries(o).map(([g, n]) => nf(n, 1) + ' ' + GOODS[g].name).join(', ');
     if (t.rent) return 'Bringt Miete pro Familie';
     if (t.power === 'hub') return 'Speichert 60 MWh';
+    if (t.charge) return 'Lädt Autos mit Strom aus deinem Speicher oder aus dem Netz';
     if (t.sell) return 'Verkauft ' + Object.keys(t.sell).map((g) => GOODS[g].name).join(', ');
     if (t.out) return (t.in ? 'Braucht ' + list(t.in) + '. ' : '') + 'Liefert bis zu ' + list(t.out) + ' pro Minute';
     return '1.000 Plätze pro Ware';
@@ -229,13 +232,18 @@
     more() {
       return head('Mehr') + (game.solo ? '<h3>Allein spielen</h3><p>Dein Spielstand liegt in diesem Browser. Wenn du wiederkommst, werden bis zu 8 Stunden nachgerechnet.</p>' + (ui.sure ? '<div class="box"><p>Wirklich alles löschen? Das lässt sich nicht rückgängig machen.</p><div class="line"><button type="button" class="go" data-do="reset">Löschen</button><button type="button" data-do="unsure">Behalten</button></div></div>' : '<div class="wrap"><button type="button" data-do="sure">Neu anfangen</button></div>') :
         '<h3>Dein Spielcode</h3><p>Mit diesem Code spielst du auf einem anderen Gerät weiter. Gib ihn niemandem, er ist dein Passwort.</p><div class="line"><input id="myCode" readonly value="' + esc(game.code) + '" aria-label="Spielcode"><button type="button" data-do="copy">Kopieren</button></div><h3>Freunde einladen</h3><p>' + (invite.length ? 'Sie geben diese Adresse in der App unter „Einer Welt beitreten“ ein oder öffnen sie im Browser: <b style="user-select:all">' + invite.map(esc).join('</b> oder <b style="user-select:all">') + '</b>. Das geht im gleichen WLAN, solange Map-Tycoon bei dir offen ist.' : 'Schick ihnen die Adresse dieser Welt.') + '</p><div class="wrap"><button type="button" data-do="logout">Abmelden</button></div>') +
-        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Karte</h3><button type="button" data-do="terrain" aria-pressed="' + !!ui.terrain + '">' + icon('mountain') + ' Berge in 3D ' + (terrainOn ? 'aus' : 'ein') + 'schalten</button> <button type="button" data-do="life">' + icon('users') + ' Verkehr und Leute ' + (Life.on ? 'aus' : 'ein') + 'schalten</button> <button type="button" data-do="kinds">' + icon('house') + ' Hausfarben ' + (GameMap.kindsOn ? 'aus' : 'ein') + 'schalten</button><p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>';
+        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Karte</h3>' + [['sky', 'Tag, Nacht und Wetter', Sky.on], ['life', 'Verkehr und Leute', Life.on], ['kinds', 'Hausfarben', GameMap.kindsOn], ['terrain', 'Berge in 3D', terrainOn]].map(([k, n, on]) => '<button type="button" class="toggle" role="switch" data-do="' + k + '" aria-checked="' + on + '"><span>' + n + '</span><i></i></button>').join('') + '<p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>';
     },
   };
   let terrainOn = false, invite = [];
   const desktop = window.desktop || null;
 
-  const card = (k, t, price, what, extra) => '<button type="button" class="card unit ' + (S.me.cash < price ? 'poor' : '') + '" data-do="' + what + '" data-t="' + k + '"><img src="' + Models.picture(k, S.me.color) + '" alt="" width="72" height="72"><b>' + t.name + '</b><span class="num">' + (what === 'pick' ? 'ab ' + eur(Math.round(price * 0.52)) : eur(price)) + '</span><span class="sub">' + esc(t.text) + ' ' + recipe(t) + '.' + (t.staff ? ' Braucht ' + t.staff[0] + ' Leute.' : '') + (extra ? ' ' + extra : '') + '</span></button>';
+  const card = (k, t, price, what, extra) => '<button type="button" class="card unit ' + (S.me.cash < price ? 'poor' : '') + '" data-do="' + what + '" data-t="' + k + '"><img src="' + Models.picture(k, S.me.color) + '" alt="" width="72" height="72"><b>' + t.name + '</b><span class="num">' + (what === 'pick' ? 'ab ' + eur(Math.round(price * 0.52)) : eur(price)) + '</span><span class="sub">' + esc(t.text) + (extra ? ' ' + extra : '') + '</span>' + flow(t) + '</button>';
+  /** Kurz und ohne Sätze: was eine Firma braucht, was sie bringt und wie viele Leute dort arbeiten. */
+  const flow = (t) => {
+    const chip = (g, n) => '<i title="' + GOODS[g].name + '">' + icon(GOODS[g].icon) + (n ? nf(n, 1) : GOODS[g].name) + '</i>', inp = Object.entries(t.in || {}).map(([g, n]) => chip(g, n)).join(''), out = t.out && t.power !== 'hub' ? Object.entries(t.out).map(([g, n]) => '<i class="out">' + icon(GOODS[g].icon) + nf(n, 1) + ' ' + GOODS[g].name + '</i>').join('') : '', sells = t.sell ? Object.keys(t.sell).map((g) => chip(g)).join('') : '';
+    return '<span class="flow">' + inp + (inp && out ? '<u>' + icon('arrow-up') + '</u>' : '') + out + sells + (t.staff ? '<i title="Personal">' + icon('users') + t.staff[0] + '</i>' : '') + '</span>';
+  };
   const firmCard = (b, num, sub) => '<button type="button" class="card" data-do="goto" data-id="' + b.id + '">' + badge(TYPES[b.type].icon, ownerColor(b)) + '<b>' + esc(b.name) + '</b><span class="num">' + num + '</span><span class="sub">' + esc(sub) + '</span></button>';
 
   function offerRow(o) {
@@ -259,20 +267,22 @@
     if (t.store) goods = goods.filter((g) => g !== 'strom').sort((x, y) => (m.stock[y] || 0) - (m.stock[x] || 0));
     const coming = {}; S.shipments.forEach((s) => { if (s.dest === b.id) for (const [g, q] of E.cargo(s)) coming[g] = (coming[g] || 0) + q; });
     const seg = (what, cur, opts) => '<div class="seg" role="group">' + opts.map(([v, n]) => '<button type="button" data-do="set" data-k="' + what + '" data-v="' + v + '" aria-pressed="' + (String(cur) === String(v)) + '">' + n + '</button>').join('') + '</div>';
-    let h = head(b.name, t.icon, S.me.color) + '<p class="sub">' + t.name + ', Stufe ' + b.level + ' von ' + E.MAX_LEVEL + (b.house ? ', im echten Gebäude' : '') + '. Kundschaft hier ×' + nf(m.demand, 2) + '</p>' +
+    let h = head(b.name, t.icon, S.me.color, b.type) + '<p class="sub">' + t.name + ', Stufe ' + b.level + ' von ' + E.MAX_LEVEL + (b.house ? ', im echten Gebäude' : '') + '. Kundschaft hier ×' + nf(m.demand, 2) + '</p>' +
       '<div class="kpis"><div><b>' + eur(Math.round(m.rev)) + '</b><span>Einnahmen/min</span></div><div><b>' + eur(Math.round(m.exp)) + '</b><span>Ausgaben/min</span></div><div><b>' + signed(m.rev - m.exp) + '</b><span>Gewinn/min</span></div></div>' + (m.exp > m.rev + 1 ? '<p class="sub">Einkäufe fürs Lager zählen sofort als Ausgabe. Nach dem Auffüllen steigt der Gewinn.</p>' : '') + (m.why ? '<p class="warn">' + esc(m.why) + '</p>' : '');
     if (E.climateFit(b.type, b.pos) < 1) h += '<p class="warn">Falsches Klima: nur 30 % Ertrag.</p>';
-    const needs = E.needsGoods(t), parts = [['jetzt', 'Überblick'], ...(goods.length || t.rent ? [['ware', t.rent ? 'Miete' : 'Ware und Preis']] : []), ...(t.staff ? [['leute', 'Personal']] : []), ['mehr', 'Verwalten']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
+    const needs = E.needsGoods(t), parts = [['jetzt', 'Überblick'], ...(goods.length || t.rent || t.charge ? [['ware', t.rent ? 'Miete' : t.charge ? 'Preis' : 'Ware und Preis']] : []), ...(t.staff ? [['leute', 'Personal']] : []), ['mehr', 'Verwalten']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
     h += '<div class="seg parts" role="tablist">' + parts.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === part) + '" aria-selected="' + (k === part) + '">' + n + '</button>').join('') + '</div>';
     if (part === 'jetzt') {
       if (needs) h += supplyBox(b, f);
       if (t.power === 'hub') h += hubBox(b, f);
+      if (t.charge) h += chargeBox();
       if (t.staff && (m.staff || []).length < E.jobs(f)) h += '<p class="warn">Es fehlt Personal: ' + (m.staff || []).length + ' von ' + E.jobs(f) + ' Stellen besetzt. <button type="button" data-do="hire" data-w="all">Alle einstellen</button></p>';
       if (t.rent) h += '<h3>Mieter</h3><p><b>' + Math.floor(m.tenants + 1e-6) + ' von ' + m.homes + '</b> Wohnungen sind vermietet. Jede Familie zahlt ' + eur(+E.rentOf(f).toFixed(2)) + ' pro Minute.</p>';
       if (!needs && !t.rent && !t.power && out) { const cap = E.capacity(f, out), have = m.stock[out] || 0; h += '<h3>' + GOODS[out].name + ' im Lager</h3>' + bar(have, cap) + '<p class="sub">' + nf(have) + ' von ' + nf(cap) + ' ' + GOODS[out].unit + '</p>'; }
+      if (b.house) h += roofBox(b, f);
       h += '<div class="wrap">' + (b.level < E.MAX_LEVEL ? '<button type="button" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>' + icon('arrow-up') + ' Auf Stufe ' + (b.level + 1) + ' ausbauen, ' + eur(up) + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
     } else if (part === 'ware') {
-      if (t.sell || t.rent || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
+      if (t.sell || t.rent || t.charge || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
       if (goods.length) h += '<h3>Waren</h3>' + goods.map((g) => stockRow(b, f, g, site, coming[g] || 0)).join('');
       if (out) h += '<h3>Was passiert mit ' + GOODS[out].name + '?</h3>' + seg('mode', m.mode, [...(out === 'strom' || out === 'wasser' ? [['haushalte', 'An Haushalte']] : []), ['markt', 'Überschuss verkaufen'], ['lager', 'Behalten']]) + '<p class="sub" style="margin-top:6px">' + ({ haushalte: 'Die Häuser in der Umgebung kaufen alles, was sie brauchen.', markt: 'Was über 60 % Lagerstand liegt, geht an den Großhandel.', lager: 'Bleibt für deine Firmen und den Markt liegen.' })[m.mode] + (out === 'strom' && m.mode !== 'haushalte' ? ' Deine Fabriken nehmen sich den Strom von selbst.' : '') + '</p>';
     } else if (part === 'leute') h += staffBox(b, f);
@@ -308,9 +318,21 @@
     if (l.length < n) h += '<div class="box"><b>Bewerbungen</b>' + E.applicants(f, S.now).map((x) => '<div class="family">' + icon('user-plus') + '<b>' + esc(x.name) + '<small>' + stars(x.skill) + ', ' + eur(x.wage) + '/min</small></b><button type="button" data-do="hire" data-w="' + x.id + '">Einstellen</button></div>').join('') + '<p class="sub">Alle 90 Sekunden kommen neue Leute. Einstellen kostet einmal fünf Minutenlöhne.</p><button type="button" class="go" data-do="hire" data-w="all">Alle Stellen besetzen</button></div>';
     return h;
   }
+  const mwh = (v) => nf(v, 2) + ' MWh/min';
+  function chargeBox() {
+    const own = mine().reduce((s, x) => s + (x.my.mode === 'haushalte' ? 0 : x.my.stock.strom || 0), 0), hubsHere = hubs().length;
+    return '<h3>Strom für die Autos</h3><p>' + (own > 0.5 ? 'Kommt aus deinen Speichern, dort liegen ' + nf(own) + ' MWh. Das ist fast reiner Gewinn.' : 'Kommt gerade teuer aus dem Netz. ' + (hubsHere ? 'Stell bei deinem Speicher unter „Ware und Preis“ auf „Behalten“, dann laden die Autos deinen eigenen Strom.' : 'Mit eigenem Stromspeicher und Solarpanels verdienst du viel mehr.')) + '</p>';
+  }
+  /** Solardach: bauen, ausbauen und was es gerade bringt. */
+  function roofBox(b, f) {
+    const n = E.roofPanels(f), now = S.now, price = E.sellPrice(f, 'strom', now), next = (b.roof || 0) + 1, more = E.ROOF[next], full = Object.assign({}, f, { roof: b.roof });
+    const mean = (s) => Array.from({ length: 96 }, (_, i) => E.roofOutput(f, now + (i % 24) * E.DAY_MS / 24 + Math.floor(i / 24) * 91.3 * 86400000, s)).reduce((x, y) => x + y) / 96 * price;
+    return '<h3>Solardach' + (b.roof ? '<span class="num">Stufe ' + b.roof + ' von 2</span>' : '') + '</h3><div class="roof"><img src="' + Models.picture('roof' + (more ? next : b.roof), S.me.color) + '" alt="" width="72" height="72"><p>' + (b.roof ? '<b>Gerade ' + eur(+(E.roofOutput(full, now) * price).toFixed(1)) + '/min</b><br>' + n + ' Module, übers Jahr im Schnitt ' + eur(+mean(b.roof).toFixed(1)) + '/min. Im Sommer mehr, im Winter weniger.' + (more ? ' Mit besseren Modulen ' + eur(+mean(2).toFixed(1)) + '/min.' : '') : n + ' Module passen auf dein Dach. Sie bringen übers Jahr im Schnitt ' + eur(+mean(1).toFixed(1)) + '/min, ganz ohne Speicher.') + '</p></div>' +
+      (more ? '<button type="button" class="wide" data-do="roof"' + (S.me.cash < E.roofCost(full, next) ? ' disabled' : '') + '>' + icon('sun') + (b.roof ? ' Bessere Module legen, ' : ' Solardach bauen, ') + eur(E.roofCost(full, next)) + '</button>' : '');
+  }
   function hubBox(b, f) {
-    const o = E.unitOutput(Object.assign({}, f, { units: b.units }), S.now), n = (b.units || []).length;
-    return '<h3>Anlagen: ' + n + ' von ' + E.maxUnits(b) + '</h3><p>Sonne bringt gerade ' + nf(o.sunPower, 1) + ' MWh/min, Wind ' + nf(o.windPower, 1) + ' MWh/min.</p>' +
+    const o = E.unitOutput(Object.assign({}, f, { units: b.units }), S.now), n = (b.units || []).length, w = E.weather(b.pos, S.now);
+    return '<p class="trip">' + icon(SKY[w.kind] || 'cloud-sun') + '<span><b>' + w.name + '</b><small>Solar ×' + nf(w.sun, 1) + ', Wind ×' + nf(w.wind, 1) + '. Das Wetter ändert sich alle paar Minuten.</small></span></p><h3>Anlagen: ' + n + ' von ' + E.maxUnits(b) + '</h3><p>Sonne bringt gerade ' + nf(o.sunPower, 1) + ' MWh/min, Wind ' + nf(o.windPower, 1) + ' MWh/min.</p>' +
       (n ? '<div class="wrap">' + upgrades(b, Object.assign({}, f, { units: b.units })) + '<button type="button" data-do="undoUnit">' + icon('undo-2') + ' Letztes abbauen</button></div>' : '') + unitCards(f, o.by);
   }
 
@@ -393,6 +415,7 @@
     unitPick(d) { const b = ui.view === 'firm' ? byId.get(ui.id) : nearHub(); if (b) return placeUnits(b, d.k); startPlacing('stromspeicher', 'build', null, { then: d.k }); },
     async upgradeUnits(d) { const r = await act('upgradeUnits', { id: ui.id, k: d.k }); if (r.ok) toast(r.n + (r.n === 1 ? ' Anlage' : ' Anlagen') + ' aufgerüstet.', 'ziel'); },
     unitRow: (d) => { placing.row = +d.r; render(); }, undoUnit: () => act('undoUnit', { id: placing ? placing.id : ui.id }), unitsDone: () => { const i = placing.id; open('firm', { id: i }); },
+    roof: () => act('roof', { id: ui.id }, 'Das Solardach ist fertig.'), sky: () => { Sky.on = !Sky.on; store.set('himmel', Sky.on ? '' : 'aus'); render(); },
     kinds: () => { GameMap.kinds(!GameMap.kindsOn); legend(); render(); },
     life: () => { Life.on = !Life.on; render(); },
     goto: (d) => { const b = byId.get(d.id); open('firm', { id: d.id }); GameMap.fly(b.pos, b.house ? 17.8 : 17.4, 55, b.house && Life.facing({ pos: b.pos, ring: b.house.ring }) || undefined); },
@@ -477,7 +500,7 @@
     $('hint').textContent = server ? 'Mehrspieler-Welt: Alle hier spielen auf derselben Karte.' : desktop ? '' : 'Du spielst allein in diesem Browser. Für Mehrspieler die Datei „Mehrspieler starten“ öffnen.';
     Cargo.act = (c, a) => game.cmd ? game.cmd(c, a) : act(c, a);
     await GameMap.init({ onPick, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
-    booted = true; GameMap.idle(true); GameMap.map.on('zoomend', legend);
+    booted = true; Sky.on = store.get('himmel') !== 'aus'; GameMap.idle(true); GameMap.map.on('zoomend', legend);
     const play = async () => { if (await game.resume()) return; $('where').hidden = true; $('newFirm').hidden = false; $('name').focus({ preventScroll: true }); };
     if (!desktop || server) { if (desktop) { $('toMenu').hidden = false; $('toMenu').onclick = () => desktop.menu(); } return play(); }
     // Desktop-App: erst das Startmenü
