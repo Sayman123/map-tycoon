@@ -17,7 +17,7 @@ const Cargo = (() => {
     const polys = (g) => (g.type === 'MultiPolygon' ? g.coordinates : g.type === 'Polygon' ? [g.coordinates] : []).map((p) => p[0].map(merc)), strings = (g) => (g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : []).map((l) => l.map(merc));
     each('transportation', (f, t) => {
       const P = f.properties; let k = P.class; const rail = k === 'rail' || k === 'transit'; if (P.brunnel === 'tunnel' || /^(platform|steps|corridor|cycleway)$/.test(P.subclass)) return; if (k === 'path' && P.subclass === 'pedestrian') k = 'pedestrian'; if (!rail && !Traffic.ROADS[k]) return; const n = 16384;
-      for (const l of strings(f.geometry)) for (const pts of Life.clip(l, t.x / n, t.y / n, (t.x + 1) / n, (t.y + 1) / n)) if (pts.length > 1) (rail ? t.rails : t.lines).push({ pts, cls: rail ? 'service' : k, oneway: P.oneway || 0, level: (P.brunnel || '') + (P.layer || 0) });
+      for (const l of strings(f.geometry)) for (const pts of Life.clip(l, t.x / n, t.y / n, (t.x + 1) / n, (t.y + 1) / n)) if (pts.length > 1) (rail ? t.rails : t.lines).push({ pts, cls: rail ? 'service' : k, train: rail && !P.service && /^(rail|light_rail)$/.test(P.subclass || 'rail'), oneway: P.oneway || 0, level: (P.brunnel || '') + (P.layer || 0) });
     });
     if (!fresh.size) return;
     each('building', (f, t) => t.houses.push(...polys(f.geometry))); each('water', (f, t) => t.water.push(...polys(f.geometry))); each('waterway', (f, t) => { for (const pts of strings(f.geometry)) t.rails.push({ pts, cls: 'service' }); });
@@ -33,6 +33,8 @@ const Cargo = (() => {
     for (const t of around(c, R / 1000)) for (const l of t.lines) { const pts = l.pts.map((p) => Life.merc(p[0], p[1])); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } if (x0 < m[0] + R && x1 > m[0] - R && y0 < m[1] + R && y1 > m[1] - R) out.push({ pts, cls: l.cls, oneway: l.oneway, level: l.level }); }
     return out;
   }
+  /** Gleise in der Umgebung, für die Züge. */
+  const rails = (c, R) => localLines(around(c, R / 1000).flatMap((t) => t.rails.filter((l) => l.train)));
   const edge = (p) => [[4, 0], [-4, 0], [0, 4], [0, -4]].some((d) => !tiles.has(tileOf(Life.lngLat(p[0] + d[0], p[1] + d[1]))));
   const near = (c, R) => around(c, R / 1000).length;
 
@@ -203,5 +205,5 @@ const Cargo = (() => {
 
   function setWorld(w, id) { world = w; me = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; logos[p.id] = p.logo; }); }
   function start(m) { map = m; let news = true; map.on('data', (e) => { if (e.sourceId === 'osm' && e.tile) news = true; }); map.on('moveend', () => { news = true; }); setInterval(() => { if (map.isMoving()) return; if (news && map.isSourceLoaded('osm')) { news = false; read(); } settle(); }, 700); }
-  return { ground, rival, roads, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, set towns(l) { towns = l; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
+  return { ground, rival, roads, rails, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, set towns(l) { towns = l; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
 })();

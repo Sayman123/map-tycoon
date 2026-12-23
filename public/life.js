@@ -39,7 +39,7 @@ const Life = (() => {
     constructor() { this.d = new Float32Array(STRIDE * 16); this.n = 0; this.size = 0; this.dirty = true; }
     add(x, y, z, yaw, scale, phase, t, u) { let i = this.n * STRIDE; if (i + STRIDE > this.d.length) { const e = new Float32Array(this.d.length * 2); e.set(this.d); this.d = e; } const d = this.d; d[i++] = x; d[i++] = y; d[i++] = z; d[i++] = yaw; d[i++] = scale; d[i++] = phase; d[i++] = t[0]; d[i++] = t[1]; d[i++] = t[2]; const q = u || t; d[i++] = q[0]; d[i++] = q[1]; d[i] = q[2]; this.n++; this.dirty = true; }
   }
-  const statics = {}, moving = {}, lamps = new Batch(), lights = new Batch(), doorLights = new Batch();
+  const statics = {}, moving = {}, lamps = new Batch(), lights = new Batch(), doorLights = new Batch(), stops = new Batch(), blue = new Batch(); let rail = null;
   const put = (set, k) => set[k] || (set[k] = new Batch());
 
   function mesh(v, pivot, speed) {
@@ -88,6 +88,8 @@ const Life = (() => {
       for (const k in M.UNITS) make[k] = M.UNITS[k]();
       M.CARS.forEach((k) => { make['c' + k] = M.car(k); make['d' + k] = M.car(k, true); }); M.PEOPLE.forEach((o, i) => { make['p' + i] = M.person(o); make['q' + i] = M.person(o, true); });
       make.roof1 = M.roof1(); make.roof2 = M.roof2(); make.lamp = M.lamp(); make.lampLight = M.light(6.5); make.beamLight = M.beam();
+      Object.assign(make, { cbus: City.bus(), dbus: City.bus(true), cpolizei: City.police(), dpolizei: City.police(true), crtw: City.ambulance(), drtw: City.ambulance(true), cfeuerwehr: City.fire(), dfeuerwehr: City.fire(true), halte: City.stop(), zugkopf: City.wagon(true), zugwagen: City.wagon(false) });
+      for (let i = 0; i < 3; i++) make['hund' + i] = City.dog(i); BIKERS.forEach((o, i) => { make['rad' + i] = City.cyclist(o); make['radf' + i] = City.cyclist(o, true); }); make.busShadow = M.shadow(new M.Mesh(), 1.4, 5.9, 0.42); make.zugShadow = M.shadow(new M.Mesh(), 1.8, 9.4, 0.4);
       make.carShadow = M.shadow(new M.Mesh(), 1.02, 2.4, 0.42); make.lkwShadow = M.shadow(new M.Mesh(), 1.35, 4.1, 0.42); make.manShadow = M.shadow(new M.Mesh(), 0.3, 0.3, 0.34);
       for (const k in make) ready(k, make[k]);
     },
@@ -99,14 +101,15 @@ const Life = (() => {
       const M = args.defaultProjectionData.mainMatrix, [ax, ay] = anchor.m, m = new Float32Array(16);
       for (let r = 0; r < 4; r++) { m[r] = M[r] * unit; m[4 + r] = -M[4 + r] * unit; m[8 + r] = M[8 + r] * unit; m[12 + r] = M[r] * ax + M[4 + r] * ay + M[12 + r]; }
       const sky = Sky.state; g.useProgram(prog); g.uniformMatrix4fv(loc.m, false, m); g.uniform3fv(loc.tint, Sky.on ? sky.tint : [1, 1, 1]); g.uniform1f(loc.night, sky.night); g.uniform3fv(loc.year, year); g.uniform1f(loc.glow, 1); g.disable(g.CULL_FACE);
-      if (live && zoom > 15.4) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); if (marks && marks.count) draw(marks, marks.one); for (const k of ['carShadow', 'lkwShadow', 'manShadow']) if (moving[k]) draw(meshes[k], moving[k]); if (sky.night > 0.05) { if (lights.n) draw(meshes.lampLight, lights); if (doorLights.n) draw(meshes.lampLight, doorLights); if (moving.beamLight) draw(meshes.beamLight, moving.beamLight); } g.depthMask(true); }
+      if (live && zoom > 15.4) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); if (marks && marks.count) draw(marks, marks.one); for (const k of ['carShadow', 'lkwShadow', 'manShadow', 'busShadow', 'zugShadow']) if (moving[k]) draw(meshes[k], moving[k]); if (sky.night > 0.05) { if (lights.n) draw(meshes.lampLight, lights); if (doorLights.n) draw(meshes.lampLight, doorLights); if (moving.beamLight) draw(meshes.beamLight, moving.beamLight); } g.depthMask(true); }
       if (zoom > WINZ && Facade.count) { Facade.draw(m, sky.tint, sky.night, clock); g.useProgram(prog); }
       g.disable(g.BLEND); for (const k in statics) if (statics[k].n) draw(ready(k), statics[k]); if (plans) drawPlan(g, m, Sky.on ? sky.tint : [1, 1, 1]);
-      if (live && zoom > 15.4 && lamps.n) draw(meshes.lamp, lamps); g.uniform1f(loc.glow, 0); g.uniform3f(loc.year, 0, 0, 0);
+      if (live && zoom > 15.4) { if (lamps.n) draw(meshes.lamp, lamps); if (stops.n) draw(meshes.halte, stops); } if (rail && rail.count && zoom > 14.8) draw(rail, rail.one); g.uniform1f(loc.glow, 0); g.uniform3f(loc.year, 0, 0, 0);
       if (live) for (const k in moving) if (!/Shadow$|Light$/.test(k)) draw(meshes[k], moving[k]);
       if (zoom > 14.8) { Decals.draw(m, Sky.on ? sky.tint : [1, 1, 1], sky.night, live ? ['fest', 'tuer', 'lkw'] : ['fest', 'tuer']); g.useProgram(prog); }
       if (wires && wires.count && zoom > 14.6) draw(wires, wires.one); g.enable(g.BLEND);
       if (live && zoom > 15) { sparks.n = 0; sparks.dirty = true; Power.flow(clock + now - clockAt, dt, local(map.getCenter()), 500 * 2 ** Math.max(0, 16.5 - zoom), (x, y, z, s, c) => sparks.add(x, y, z, 0, s * clamp(1.5 + (17.5 - zoom) * 0.7, 1, 3.6), 0, c), (k) => meshes[k].pivot || 10); if (sparks.n) { g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); draw(meshes.spark, sparks); g.depthMask(true); } }
+      if (live && blue.n) { g.blendFunc(g.ONE, g.ONE); g.depthMask(false); draw(meshes.spark, blue); g.depthMask(true); }
       if (live && party === 'silvester' && zoom > 13.5) { boom.n = 0; boom.dirty = true; Festive.sparks(now / 1000, local(map.getCenter()), (x, y, z, s, c) => boom.add(x, y, z, 0, s * clamp(1 + (17 - zoom) * 0.35, 0.8, 2.2), 0, c)); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE); g.depthMask(false); draw(meshes.spark, boom); g.depthMask(true); }
       g.bindVertexArray(null); if (active()) later();
     },
@@ -143,11 +146,11 @@ const Life = (() => {
     const v = Power.place(world.buildings.filter((b) => b.units && ((b.units.length) || (b.poles || []).length) && local(b.pos).every((x) => Math.abs(x) < 5000)), local, lift, (x, y, z, yaw, b) => put(statics, 'mast').add(x, y, z, yaw, 1, 0, hex(b.owner === E.NPC ? GameMap.KIND.gewerbe : colors[b.owner] || '#d93a26')));
     if (wires) { gl.deleteVertexArray(wires.vao); gl.deleteBuffer(wires.vb); gl.deleteBuffer(wires.one.ib); } wires = mesh(v); wires.one = new Batch(); wires.one.add(0, 0, 0, 0, 1, 0, [1, 1, 1]);
   }
-  const has = (t) => !!meshes[t] || !!Buildings.LIST[t];
+  let cozy = []; const has = (t) => !!meshes[t] || !!Buildings.LIST[t];
   /** Vorschau beim Bauen: Felder am Boden und getönte Modelle. o = null räumt sie weg. */
   let flat = null; const single = new Batch();
   function plan(o) {
-    plans = o && anchor ? { tiles: new Float32Array(o.tiles), fresh: true, first: o.first, models: o.models.filter((x) => has(x.type)).map((x) => { const p = local(x.pos), van = x.type === 'eiswagen'; return { k: x.type, tint: x.tint, at: [p[0], p[1], lift(x.pos), van ? Math.PI / 2 : x.pos[1] < 0 && E.UNITS[x.type] && E.UNITS[x.type].kind === 'solar' ? Math.PI : 0, van ? 1.25 : 1, 0, hex(x.color)] }; }) } : null;
+    plans = o && anchor ? { tiles: new Float32Array(o.tiles), fresh: true, first: o.first, models: o.models.filter((x) => has(x.type)).map((x) => { const p = local(x.pos), van = x.type === 'eiswagen'; return { k: x.type, tint: x.tint, at: [p[0], p[1], lift(x.pos), van ? Math.PI / 2 : x.yaw !== undefined ? x.yaw : x.pos[1] < 0 && E.UNITS[x.type] && E.UNITS[x.type].kind === 'solar' ? Math.PI : 0, van ? 1.25 : 1, 0, hex(x.color)] }; }) } : null;
     if (map) map.triggerRepaint();
   }
   function drawPlan(g, m, sky) {
@@ -165,7 +168,7 @@ const Life = (() => {
   /** Schild auf einem Mast, von beiden Seiten lesbar. */
   function post(x, y, z, c, logo, k) { put(statics, 'sign').add(x, y, z, 0, k, 0, c); for (const e of [-1, 1]) plates.push([x, y + e * 0.09 * k, z + 3.55 * k, 0, e, 0.7 * k, c, logo, 1]); }
   function place() {
-    plates.length = 0;
+    plates.length = 0; cozy = [];
     for (const k in statics) { statics[k].n = 0; statics[k].dirty = true; } const old = new Map(shops.map((s) => [s.b.id, s])); shops = []; if (!world || !anchor) return;
     for (const b of world.buildings) {
       const p = local(b.pos); if (Math.abs(p[0]) > 4000 || Math.abs(p[1]) > 4000) continue;
@@ -176,6 +179,7 @@ const Life = (() => {
         if ((t.sell || t.guests) && b.owner !== E.NPC) shops.push(Object.assign(base, t.mobile || !b.house && !E.needsHouse(t) ? { door: [p[0], p[1] - (t.mobile ? 3.4 : E.SPACE[b.type][1] * 0.9) * big], open: true, out: [0, -1] } : { door: null, open: false, at: p }));
       }
       if (b.roof && b.house) for (const q of roofSpots(b)) put(statics, 'roof' + b.roof).add(q[0], q[1], z + b.house.height + 0.8, q[2], 1, 0, c);
+      for (const x of b.deko || []) { const q = local([x[1], x[2]]), zz = lift([x[1], x[2]]); put(statics, 'deko:' + x[0]).add(q[0], q[1], zz, x[3], 1, 0, c); if (x[0] === 'schild' && logos[b.owner]) for (const e of [-1, 1]) plates.push([q[0] - Math.sin(x[3]) * e * 0.17, q[1] + Math.cos(x[3]) * e * 0.17, zz + 2.35, -Math.sin(x[3]) * e, Math.cos(x[3]) * e, 0.62, c, logos[b.owner], 1]); if (x[0] === 'laterne') cozy.push([q[0], q[1], zz]); }
       for (const u of b.units || []) { const q = local([u[1], u[2]]), zz = lift([u[1], u[2]]); put(statics, u[0]).add(q[0], q[1], zz, E.UNITS[u[0]].kind === 'solar' && b.pos[1] < 0 ? Math.PI : 0, 1, u[1] * 5e4 % 6, c); }
     }
     for (const d of world.depots || []) if (d.set) { const p = local(d.pos); if (Math.abs(p[0]) < 4000 && Math.abs(p[1]) < 4000) put(statics, 'depot').add(p[0], p[1], lift(d.pos), d.yaw, d.k, 0, hex(E.DEPOTS[d.n].color)); }
@@ -208,8 +212,29 @@ const Life = (() => {
   function roads() {
     const mid = local(map.getCenter()), c = map.getContainer(), R = clamp(Math.hypot(c.clientWidth, c.clientHeight) * 0.55 * 78271.5 * Math.cos(map.getCenter().lat * Math.PI / 180) / 2 ** map.getZoom(), 420, 850);
     const o = map.getCenter(), lines = Cargo.roads([o.lng, o.lat], R); if (!lines) { sig = ''; return; }
-    if (Math.hypot(mid[0] - sim.mid[0], mid[1] - sim.mid[1]) > R * 0.6) full = false; if (!sim.setRoads(lines, mid, R, Cargo.edge)) full = false; paintMarks(); plantLamps(); doors(); windows();
+    if (Math.hypot(mid[0] - sim.mid[0], mid[1] - sim.mid[1]) > R * 0.6) full = false; if (!sim.setRoads(lines, mid, R, Cargo.edge)) full = false; paintMarks(); plantLamps(); busStops(); layRails(mid, R); doors(); windows();
   }
+  /** Haltestellen am Straßenrand, mit Wartenden davor. */
+  function busStops() {
+    stops.n = 0; stops.dirty = true; sim.halts = new Map(); const q = [0, 0, 0, 0]; for (const L of sim.lanes) if (L.stop) {
+      if (L.idx) continue; Traffic.at(L, L.stop - 3, q); const l = L.link, lane = l.oneway ? (l.half >= 3.4 ? 1.65 : 0) : Math.max(1.65, l.half / 2 - 0.1), far = l.half - lane + Traffic.WALKWAY / 2 + 0.9, x = q[0] + q[3] * far, y = q[1] - q[2] * far; if (sim.asphalt([x, y])) continue;
+      stops.add(x, y, hilly() ? height(x, y) : 0, Math.atan2(q[3], q[2]), 1, 0, [1, 1, 1]); sim.halts.set(L.key, { x, y, dx: q[2], dy: q[3], ox: -q[3], oy: q[2] });
+    }
+    sim.onStop = (c, L) => { const h = sim.halts.get(L.key); if (!h || zoom < PEOPLEZ) return;                 // Wer wartet, steigt ein, andere steigen aus
+      for (const w of sim.walkers) if (w.halt === L.key && w.wait > 0) { w.halt = null; w.wait = 0.1; w.after = (o) => { o.calm = true; o.path = [[h.x + h.ox * 2.6 + h.dx * rnd(-2, 2), h.y + h.oy * 2.6 + h.dy * rnd(-2, 2)]]; o.then = () => { o.dead = true; }; }; }
+      const n = 1 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) { const p = dress({ x: h.x + h.ox * 2.4 + h.dx * rnd(-3, 3), y: h.y + h.oy * 2.4 + h.dy * rnd(-3, 3), hidden: true, wait: 1 + i * 0.8, calm: true }); p.after = () => { p.hidden = false; p.path = [[h.x + h.ox * 0.9 + rnd(-1, 1), h.y + h.oy * 0.9 + rnd(-1, 1)]]; }; sim.walkers.push(p); } };
+  }
+  /** Ab und zu stellt sich jemand an die Haltestelle. */
+  function queue() {
+    const l = sim.halts && [...sim.halts]; if (!l || !l.length) return; const [key, h] = l[Math.floor(Math.random() * l.length)]; if (sim.walkers.filter((w) => w.halt === key).length > 3) return;
+    const w = sim.walkers.find((o) => !o.bike && !o.path && !o.wait && !o.free && !o.halt && o.l && Math.hypot(o.x - h.x, o.y - h.y) < 22); if (!w) return; const spot = [h.x + h.ox * 0.8 + h.dx * rnd(-1.8, 1.8), h.y + h.oy * 0.8 + h.dy * rnd(-1.8, 1.8)]; w.halt = key; w.calm = true; w.path = [spot]; w.then = () => { w.l = null; w.wait = 60; w.yaw = Math.atan2(-h.ox, h.oy); w.after = () => { w.halt = null; w.calm = false; }; };
+  }
+  /** Gleise, Brücken und Bahnübergänge für dieses Kartenstück. */
+  function layRails(mid, R) {
+    const o = map.getCenter(), T = City.lay(Cargo.rails([o.lng, o.lat], R), mid, R * 1.1), v = City.ballast(T, (x, y) => (hilly() ? height(x, y) : 0), (x, y) => !sim.asphalt([x, y])); City.crossings(sim.lanes);
+    if (rail) { gl.deleteVertexArray(rail.vao); gl.deleteBuffer(rail.vb); gl.deleteBuffer(rail.one.ib); } rail = v.length ? mesh(v) : null; if (rail) { rail.one = new Batch(); rail.one.add(0, 0, 0, 0, 1, 0, [1, 1, 1]); }
+  }
+
   /** Laternen abwechselnd links und rechts an den Straßen. */
   function plantLamps() {
     lamps.n = lights.n = 0; lamps.dirty = lights.dirty = true; const white = [1, 1, 1];
@@ -238,28 +263,35 @@ const Life = (() => {
       else if (!s.door) { s.door = [s.at[0], s.at[1] - 5]; s.out = [0, -1]; s.open = true; }
       s.road = sim.nearest(s.door) || s.road; if (s.b.my ? s.b.my.on : true) doorLights.add(s.door[0] + s.out[0] * 2, s.door[1] + s.out[1] * 2, s.z, 0, 1.25, 0, s.color);
     }
+    for (const q of cozy) doorLights.add(q[0], q[1], q[2], 0, 0.9, 0, [1, 1, 1]);
     if (party) for (const s of shops) if (s.road && s.out && s.b.owner !== E.NPC) { const o = s.out, far = s.b.house ? 1.5 : 0.6, w = s.b.house ? 2.9 : 3.4, yaw = Math.atan2(o[0], -o[1]); for (const q of [-1, 1]) put(statics, 'deko_' + party).add(s.door[0] + o[0] * far - o[1] * w * q, s.door[1] + o[1] * far + o[0] * w * q, s.z, yaw, 1.1, 0, s.color); }
     Decals.set('tuer', P);
   }
 
   // ---------- Menschen und Autos ----------
   const TOPS = ['#e2574c', '#f0a840', '#3f8fc4', '#5aa06a', '#8b77c9', '#e9e4da', '#c05a8b', '#40606e', '#d6c34a', '#7e4f3a', '#2f3e55', '#f2f2ee', '#9db7a5'].map(hex), LEGS = ['#34435a', '#2a2d35', '#6b7f99', '#8a7a63', '#4a4f57', '#51624a'].map(hex);
-  const PAINT = ['#f1f2f0', '#c3c9cd', '#8d959b', '#3a4148', '#23272c', '#b3312a', '#2b5c9e', '#7fa6c9', '#3f6b52', '#d8c9a5', '#e08a2e'].map(hex), SCALE = 1.06, LONG = { limousine: 4.75, kompakt: 4.24, suv: 4.66, transporter: 5.13, taxi: 4.75 };
+  const PAINT = ['#f1f2f0', '#c3c9cd', '#8d959b', '#3a4148', '#23272c', '#b3312a', '#2b5c9e', '#7fa6c9', '#3f6b52', '#d8c9a5', '#e08a2e'].map(hex), SCALE = 1.06, LONG = { bus: 11.6, polizei: 4.75, rtw: 5.13, feuerwehr: 8, limousine: 4.75, kompakt: 4.24, suv: 4.66, transporter: 5.13, taxi: 4.75 };
+  /** Leute auf den Wegen: manche fahren Rad, manche haben einen Hund dabei. */
+  const passer = () => { const r = Math.random(); return dress(r < 0.13 ? { bike: 1 + Math.floor(Math.random() * 4), speed: rnd(3.6, 4.9), off: -0.7 } : r < 0.24 ? { dog: 1 + Math.floor(Math.random() * 3), speed: rnd(1.2, 1.5) } : {}); };
   const dress = (o) => Object.assign({ yaw: Math.random() * 6, phase: Math.random() * 6, speed: rnd(1.25, 1.95), kind: Math.floor(Math.random() * Models.PEOPLE.length), top: any(TOPS), legs: any(LEGS), z: 0, off: rnd(-0.6, 0.6), path: null, l: null }, o);
+  const BIKERS = [Models.PEOPLE[3], Object.assign({}, Models.PEOPLE[1], { bag: null, cap: '#e0a13a' }), Object.assign({}, Models.PEOPLE[4], { cap: '#3f8fc4' }), Object.assign({}, Models.PEOPLE[6], { bag: null, cap: '#c9476f' })], BIG = { bus: 1.3, feuerwehr: 1.28 }, BLUE = { polizei: [-0.3, 1.62, 0.34], rtw: [0.45, 2.32, 0.38], feuerwehr: [2.55, 3.08, 0.48] };
+  /** Bus und Einsatzwagen. Im Einsatz fahren sie schneller und mit Blaulicht. */
+  const service = (kind) => ({ kind, L: LONG[kind] * SCALE, W: BIG[kind] || 0.98, big: !!BIG[kind], bus: kind === 'bus', paint: PAINT[0], z: 0, call: BLUE[kind] && Math.random() < 0.6 });
   const vehicle = () => { const r = Math.random(), kind = r < 0.32 ? 'limousine' : r < 0.62 ? 'kompakt' : r < 0.82 ? 'suv' : r < 0.94 ? 'transporter' : 'taxi'; return { kind, L: LONG[kind] * SCALE, paint: kind === 'transporter' && Math.random() < 0.6 ? PAINT[0] : any(PAINT), z: 0 }; };
   function collect() {
-    const L = []; for (const k in moving) moving[k].n = 0; const near = zoom > 17.2, mx = sim.mid[0], my = sim.mid[1], c = local(map.getCenter()), kc = SCALE * clamp(1 + (16.4 - zoom) * 0.5, 1, 1.7), kp = clamp(1.05 + (18.3 - zoom) * 0.28, 1.05, 1.75), dark = [0, 0, 0], white = [1, 1, 1];
+    const L = []; for (const k in moving) moving[k].n = 0; blue.n = 0; blue.dirty = true; const near = zoom > 17.2, mx = sim.mid[0], my = sim.mid[1], c = local(map.getCenter()), kc = SCALE * clamp(1 + (16.4 - zoom) * 0.5, 1, 1.7), kp = clamp(1.05 + (18.3 - zoom) * 0.28, 1.05, 1.75), dark = [0, 0, 0], white = [1, 1, 1];
     Cargo.draw((x, y, z, yaw, color, logo) => { if (logo) { const s = Math.sin(yaw), o = Math.cos(yaw); for (const e of [-1, 1]) { const a = e * 1.29, b = -1.15; L.push([x + (a * o - b * s) * kc, y + (a * s + b * o) * kc, z + 2.52 * kc, o * e, s * e, 0.7 * kc, color, logo, 0]); } } const close = near && (x - c[0]) ** 2 + (y - c[1]) ** 2 < 20000; put(moving, close ? 'clkw' : 'dlkw').add(x, y, z, yaw, kc, 0, color); put(moving, 'lkwShadow').add(x, y, z, yaw, kc, 0, dark); if (Sky.state.night > 0.05) put(moving, 'beamLight').add(x, y, z, yaw, kc * 1.25, 0, dark); }, (x, y, z, yaw, phase, color, i) => { put(moving, 'p' + (i ? 3 : 0)).add(x, y, z, yaw, kp * 1.05, phase % TAU, color, LEGS[0]); put(moving, 'manShadow').add(x, y, z, 0, kp, 0, dark); }, (x, y, z, yaw) => put(moving, 'crate').add(x, y, z, yaw, 1, 0, white)); Decals.set('lkw', L);
-    for (const o of sim.cars) { if (o.job) continue; const close = near && (o.x - c[0]) ** 2 + (o.y - c[1]) ** 2 < 12000; put(moving, (close ? 'c' : 'd') + o.kind).add(o.x, o.y, o.z, o.yaw, kc, 0, o.paint); put(moving, 'carShadow').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); if (Sky.state.night > 0.05) put(moving, 'beamLight').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); }
+    for (const o of sim.cars) { if (o.job) continue; const close = near && (o.x - c[0]) ** 2 + (o.y - c[1]) ** 2 < 12000; put(moving, (close ? 'c' : 'd') + o.kind).add(o.x, o.y, o.z, o.yaw, kc, 0, o.paint); put(moving, o.bus ? 'busShadow' : o.big ? 'lkwShadow' : 'carShadow').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); if (o.call) { const [by, bz, bx] = BLUE[o.kind], e = Math.floor(performance.now() / 130 + o.L) % 4, s = Math.sin(o.yaw), q = Math.cos(o.yaw), x = e < 2 ? -bx : bx; if (e % 2 === 0) blue.add(o.x + (x * q - by * s) * kc, o.y + (x * s + by * q) * kc, o.z + bz * kc, 0, 2.6 * clamp(1 + (17 - zoom) * 0.4, 1, 2.6), 0, [0.25, 0.5, 1]); } if (Sky.state.night > 0.05) put(moving, 'beamLight').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); }
+    City.draw((head, x, y, z, yaw) => { const g = hilly() ? height(x, y) : 0; put(moving, head ? 'zugkopf' : 'zugwagen').add(x, y, z + g, yaw, 1, 0, white); if (z < 1) put(moving, 'zugShadow').add(x, y, g + 0.25, yaw, 1, 0, dark); });
     for (const f of fields) for (const t0 of f.b.fleet) {          // Flugzeuge rollen, starten und landen am Flughafen
       const q = Fleet.pose(f.b, t0, clock + performance.now() - clockAt); if (!q) continue; if (!meshes.plane) ready('plane', Fleet.plane()); const x = f.p[0] + q[0] * f.k, y = f.p[1] + q[1] * f.k; put(moving, 'plane').add(x, y, f.z + q[2] * f.k, q[3], f.k, 0, f.c); if (q[2] < 60) put(moving, 'lkwShadow').add(x, y, f.z + 0.2, q[3], 4 * f.k, 0, dark);
     }
-    if (zoom >= PEOPLEZ) for (const w of sim.walkers) if (!w.hidden) { const close = near && (w.x - c[0]) ** 2 + (w.y - c[1]) ** 2 < 5000, k = w.kind; put(moving, (close ? 'p' : 'q') + k).add(w.x, w.y, w.z, w.yaw, kp, w.moving ? w.phase + 0.01 : 0, w.top, w.legs); put(moving, 'manShadow').add(w.x, w.y, w.z, 0, kp, 0, dark); }
+    if (zoom >= PEOPLEZ) for (const w of sim.walkers) if (!w.hidden) { const close = near && (w.x - c[0]) ** 2 + (w.y - c[1]) ** 2 < 5000, k = w.kind; if (w.bike) { put(moving, (close ? 'rad' : 'radf') + w.bike % BIKERS.length).add(w.x, w.y, w.z, w.yaw, kp, w.moving ? w.phase + 0.01 : 0, w.top, w.legs); put(moving, 'manShadow').add(w.x, w.y, w.z, w.yaw, kp * 1.5, 0, dark); continue; } if (w.dog) { const s = Math.sin(w.yaw), q = Math.cos(w.yaw), x = w.x + (0.55 * q - 0.75 * s) * kp, y = w.y + (0.55 * s + 0.75 * q) * kp; put(moving, 'hund' + w.dog % 3).add(x, y, w.z, w.yaw, 0.36 * kp, w.moving ? w.phase * 2 % TAU + 0.01 : 0, white); put(moving, 'manShadow').add(x, y, w.z, 0, kp * 0.9, 0, dark); } put(moving, (close ? 'p' : 'q') + k).add(w.x, w.y, w.z, w.yaw, kp, w.moving ? w.phase + 0.01 : 0, w.top, w.legs); put(moving, 'manShadow').add(w.x, w.y, w.z, 0, kp, 0, dark); }
   }
   /** Schickt jemanden vom Gehweg in den Laden oder an den Eiswagen. */
   function customer(s) {
     const r = s.road, slot = s.slots; if (!r || !sim.foot.links.includes(r.l)) return; const mobile = E.TYPES[s.b.type].mobile; let n = 0; while (slot[n]) n++; if (n > 5) return;
-    let w = null, d = 80; for (const x of sim.walkers) if (x.l === r.l && x.side === r.side && !x.path && !x.wait && !x.free) { const e = Math.abs(x.s - r.s) + ((r.s - x.s) * x.dir < 0 ? 25 : 0); if (e > 5 && e < d) { d = e; w = x; } }
+    let w = null, d = 80; for (const x of sim.walkers) if (x.l === r.l && x.side === r.side && !x.path && !x.wait && !x.free && !x.bike) { const e = Math.abs(x.s - r.s) + ((r.s - x.s) * x.dir < 0 ? 25 : 0); if (e > 5 && e < d) { d = e; w = x; } }
     if (!w) { const l = r.l, from = [r.s + rnd(25, 60), r.s - rnd(25, 60)].map((v) => clamp(v, 0, l.len)).sort((a, b) => Math.abs(b - r.s) - Math.abs(a - r.s))[0]; if (Math.abs(from - r.s) < 10) return; w = dress({ l, s: from, side: r.side, dir: 1 }); [w.x, w.y] = sim.curb(l, from, r.side, sim.lat(w)); sim.walkers.push(w); }
     const path = [], lat = sim.lat(w), k = Math.sign(r.s - w.s); for (let v = w.s + k * 4; (r.s - v) * k > 0; v += k * 4) path.push(sim.curb(r.l, v, r.side, lat)); path.push(sim.curb(r.l, r.s, r.side, lat));
     const front = [s.door[0] + s.out[0] * 2.6, s.door[1] + s.out[1] * 2.6], goal = mobile ? [s.door[0] - 1 + n * 1.1, s.door[1] - (n % 2) * 0.6] : [s.door[0] + s.out[0] * 0.3, s.door[1] + s.out[1] * 0.3];
@@ -280,17 +312,18 @@ const Life = (() => {
     const c = map.getCenter(), site = E.siteInfo([c.lng, c.lat]), day = E.sunAt([c.lng, c.lat], clock) > 0.02 ? 1 : 0.65, crowd = Life.crowd([c.lng, c.lat]), busy = clamp(site.demand, 0.3, 1.7) * crowd, Q = LEVELS[level];
     goal = { cars: Math.round(Math.min(Q.cars, sim.total / (115 / busy)) * day), people: zoom < PEOPLEZ ? sim.walkers.length : Math.round(Math.min(Q.people, sim.paveTotal / (60 / busy)) * day) };
     const far = full ? sim.R * 0.5 : 0; let k = full ? 14 : 1e3;
-    while (sim.cars.length < goal.cars && k-- > 0 && sim.addCar(vehicle(), far)); k = full ? 25 : 1e3; while (sim.walkers.length < goal.people && k-- > 0 && sim.addWalker(dress({}), far));
+    if (sim.total > 600) { const has = {}; for (const c of sim.cars) has[c.kind] = (has[c.kind] || 0) + 1; for (const [kind, n] of [['bus', Math.min(5, Math.ceil((sim.halts ? sim.halts.size : 0) / 4))], ['polizei', busy > 0.5 ? 2 : 1], ['rtw', 1], ['feuerwehr', busy > 0.7 ? 1 : 0]]) if ((has[kind] || 0) < n && Math.random() < (full ? 0.3 : 0.95)) { const c = sim.addCar(service(kind), far); if (c && c.call) c.want = 1.45; } }
+    while (sim.cars.length < goal.cars && k-- > 0 && sim.addCar(vehicle(), far)); k = full ? 25 : 1e3; while (sim.walkers.length < goal.people && k-- > 0 && sim.addWalker(passer(), far));
     if (sim.lanes.length) full = true;
     for (const [l, max] of [[sim.cars, goal.cars * 1.1 + 5], [sim.walkers, goal.people * 1.1 + 30]]) { let over = l.length - max; for (const o of l) if (over > 0 && !o.free && !o.wait && Math.hypot(o.x - sim.mid[0], o.y - sim.mid[1]) > sim.R * 0.45) { o.dead = true; over--; } }
   }
   function step(dt) {
     if (!sim.road) return; beat -= dt;
     if (beat < 0) {
-      beat = 0.7; populate();
+      beat = 0.7; populate(); if (zoom >= PEOPLEZ) queue();
       if (zoom >= PEOPLEZ) for (const s of shops) if (s.open && s.road && s.door && s.b.owner !== E.NPC && Math.hypot(s.door[0] - sim.mid[0], s.door[1] - sim.mid[1]) < sim.R) { if (s.b.my && (!s.b.my.on || s.b.my.rev < 1)) continue; if (Math.random() < 0.22 + 0.2 * s.pull) customer(s); }
     }
-    const n = Math.ceil(dt / 0.034); for (let i = 0; i < n; i++) sim.step(dt / n); for (const w of sim.walkers) if (w.moving) w.phase = (w.phase + dt * w.moving * 4.3) % TAU;
+    sim.shut = City.step(dt, sim.mid); const n = Math.ceil(dt / 0.034); for (let i = 0; i < n; i++) sim.step(dt / n); for (const w of sim.walkers) if (w.moving) w.phase = (w.phase + dt * w.moving * (w.bike ? 1.5 : 4.3)) % (TAU * 2);
     if (hilly()) { const all = sim.cars.length + sim.walkers.length; for (let i = 0; i < 12 && all; i++) { turnZ = (turnZ + 1) % all; const o = turnZ < sim.cars.length ? sim.cars[turnZ] : sim.walkers[turnZ - sim.cars.length]; if (o) o.z = height(o.x, o.y); } }
   }
 

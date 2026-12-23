@@ -55,7 +55,7 @@
     const edges = new Map();
     for (const s of segs) {
       const l = lines[s.li], pts = [s.a, ...s.cuts.sort((a, b) => a[0] - b[0]).map((c) => c[1]), s.b]; let prev = node(pts[0]);
-      for (let i = 1; i < pts.length; i++) { const n = node(pts[i]); if (n === prev) continue; const k = Math.min(n, prev) * 1e6 + Math.max(n, prev), one = l.oneway < 0 ? -1 : l.oneway > 0 ? 1 : 0, old = edges.get(k); if (!old || ROADS[l.cls].rank > ROADS[old.cls].rank) edges.set(k, { a: prev, b: n, cls: l.cls, one }); prev = n; }
+      for (let i = 1; i < pts.length; i++) { const n = node(pts[i]); if (n === prev) continue; const k = Math.min(n, prev) * 1e6 + Math.max(n, prev), one = l.oneway < 0 ? -1 : l.oneway > 0 ? 1 : 0, old = edges.get(k); if (!old || ROADS[l.cls].rank > ROADS[old.cls].rank) edges.set(k, { a: prev, b: n, cls: l.cls, one, level: l.level }); prev = n; }
     }
     for (const e of edges.values()) { nodes[e.a].e.push(e); nodes[e.b].e.push(e); }
     // Ketten ohne Abzweigung zu einer Strecke zusammenfassen
@@ -65,7 +65,7 @@
       for (;;) { x.done = true; cur = x.a === cur ? x.b : x.a; ids.push(cur); if (!plain(cur) || cur === from) break; const y = nodes[cur].e; x = y[0] === x ? y[1] : y[0]; if (x.done) break; }
       let pts = ids.map((i) => nodes[i].p), a = from, b = cur; if (one < 0) { pts = pts.reverse(); a = cur; b = from; }
       const cum = measure(pts), len = cum[cum.length - 1]; if (len < 0.5) return;
-      const l = { pts, cum, len, a, b, cls: e.cls, oneway: one !== 0, drive: !!DRIVE[e.cls], rank: ROADS[e.cls].rank }; l.half = width(l) / 2;
+      const l = { pts, cum, len, a, b, cls: e.cls, oneway: one !== 0, drive: !!DRIVE[e.cls], rank: ROADS[e.cls].rank, level: e.level }; l.half = width(l) / 2;
       const m = at(l, len / 2, [0, 0, 0, 0]); l.key = [pts[0], pts[pts.length - 1], m].map((p) => Math.round(p[0] / 2) + ',' + Math.round(p[1] / 2)).join(';'); links.push(l);
     };
     nodes.forEach((n, i) => { if (!plain(i)) for (const e of n.e) if (!e.done) walk(e, i); });
@@ -170,6 +170,7 @@
       const drive = lines.filter((l) => DRIVE[l.cls]), onRoad = strips(drive); this.asphalt = strips(drive, 0.4); this.road = network(drive, 22); this.foot = network(drive.filter((l) => l.cls !== 'motorway').concat(lines.filter((l) => !DRIVE[l.cls] && !beside(l, onRoad))), 9);
       for (const J of this.road.joints) { J.res = []; J.cut = hyp(J.x - mid[0], J.y - mid[1]) > R * 0.92 || (J.arms.length === 1 && !!open && open([J.x, J.y])); }
       this.lanes = lanes(this.road); this.byLane = new Map(this.lanes.map((l) => [l.key, l])); this.total = this.lanes.reduce((s, l) => s + l.len, 0);
+      for (const L of this.lanes) { let h = 7; for (const c of L.key) h = (h * 31 + c.charCodeAt(0)) % 9973; if (L.link.rank >= 3 && L.link.rank < 6 && L.len > 55 && h % 100 < 60) L.stop = L.len * (0.4 + h % 7 * 0.03); }
       this.pave = this.foot.links.filter((l) => l.len > 6); this.paveTotal = this.pave.reduce((s, l) => s + l.len, 0); this.busy = [];
       const cars = this.cars; this.cars = [];
       const lost = [];
@@ -202,8 +203,8 @@
     drop(c) { this.leave(c); for (const h of c.holds) this.free1(h); if (c.on.in && c.on.in.last === c) c.on.in.last = null; c.dead = true; }
 
     addCar(o, far) {
-      for (let k = 0; k < 12; k++) {
-        const L = this.any(this.lanes); if (!L || this.rnd() > (0.25 + L.link.rank * 0.16)) continue; const s = o.L + this.rnd() * (L.len - o.L - 2); if (L.len < o.L + 4) continue;
+      for (let k = 0; k < (o.big ? 60 : 12); k++) {
+        const L = this.any(this.lanes); if (!L || this.rnd() > (0.25 + L.link.rank * 0.16) || (o.big && (L.link.rank < 3 || L.len < 30))) continue; const s = o.L + this.rnd() * (L.len - o.L - 2); if (L.len < o.L + 4) continue;
         const q = at(L, s, [0, 0, 0, 0]), d = hyp(q[0] - this.mid[0], q[1] - this.mid[1]); if (d > this.R * 0.95 || (far && d < far)) continue; if (this.blocked(L, s, o.L, 5)) continue;
         const c = Object.assign(o, { s, v: L.v * 0.6, want: 0.85 + this.rnd() * 0.3, next: null, go: false, holds: [], odo: 0, wait: 0, fx: q[0], fy: q[1], rx: q[0] - q[2] * o.L, ry: q[1] - q[3] * o.L, x: 0, y: 0, yaw: 0 }); this.enter(c, L); this.pose(c, true); this.cars.push(c); return c;
       }
@@ -218,6 +219,7 @@
     track(c) { const w = c.job, q = this.q3 || (this.q3 = [0, 0, 0, 0]); let best = c.prog, d = 1e9; for (let s = Math.max(0, c.prog - 6); s < Math.min(w.len + 1.5, c.prog + 45); s += 1.5) { at(w, Math.min(w.len, s), q); const e = (q[0] - c.fx) ** 2 + (q[1] - c.fy) ** 2; if (e < d) { d = e; best = Math.min(w.len, s); } } c.prog = Math.max(c.prog, best); c.off = Math.sqrt(d); }
     /** Weg über die Kreuzung: Lieferwagen folgen ihrer Strecke, alle anderen fahren irgendwohin. */
     choose(c, m) {
+      if (!c.job && c.big) { const l = m.filter((x) => x.out.link.rank >= 3 && Math.abs(x.turn) < 2.4); if (l.length) return this.any(l); }
       if (!c.job) return this.any(m); let best = m[0], v = Infinity; const s0 = c.prog || 0;
       for (const x of m) {           // die Abzweigung, die am dichtesten an der geplanten Linie bleibt
         const p = at(x.out, Math.min(x.out.len, 16), [0, 0, 0, 0]); let d = 1e9; for (let s = Math.max(0, s0 - 5); s < Math.min(c.job.len, s0 + c.on.len - c.s + 60); s += 2.5) { const q = at(c.job, s, [0, 0, 0, 0]); if (q[2] * p[2] + q[3] * p[3] > 0.5) d = Math.min(d, hyp(q[0] - p[0], q[1] - p[1])); }
@@ -269,6 +271,10 @@
         if (c.job && t.key === c.job.goal && c.s <= c.job.stop + 2) {          // Lieferziel: rechts ranfahren und halten
           const left = c.job.stop - c.s; if (left < 0.7) { c.there = true; this.leave(c); for (const h of c.holds) this.free1(h); c.holds = []; c.v = 0; return; } if (left + GAP - 0.5 < gap) { gap = left + GAP - 0.5; vo = 0; } v0 = Math.min(v0, 1.2 + left * 0.45);
         }
+      }
+      if (c.bus && !t.in && t.stop && c.seen !== t.key && c.s <= t.stop) {          // Haltestelle: ranfahren, Leute ein- und aussteigen lassen
+        const left = t.stop - c.s; if (left < 0.8 && c.v < 0.6) { if (!c.hold && this.onStop) this.onStop(c, t); c.hold = (c.hold || 0) + dt; c.v = 0; c.wait = 0; if (c.hold > 6) { c.seen = t.key; c.hold = 0; } return; }
+        if (left + GAP - 0.5 < gap) { gap = left + GAP - 0.5; vo = 0; } v0 = Math.min(v0, 1 + left * 0.45);
       }
       const z = this.toZebra(c) - STOP + GAP - 0.4; if (z < gap) { gap = Math.max(0.1, z); vo = 0; }          // jemand geht über die Straße
       // Menschen auf der Fahrbahn: kurz anhalten, danach machen sie Platz
@@ -438,7 +444,7 @@
     step(dt) {
       if (!this.road) return; this.time += dt; this.hot = this.walkers.filter((w) => w.road && !w.hidden);
       for (const c of this.cars) if (!c.dead && !c.there) this.stepCar(c, dt); this.sortCars();
-      for (const z of this.busy) z.n = 0; this.busy.length = 0; for (const w of this.walkers) if (w.on && !w.dead) this.take(w, w.on);
+      for (const z of this.busy) z.n = 0; this.busy.length = 0; for (const z of this.shut || []) { z.n = 1; this.busy.push(z); } for (const w of this.walkers) if (w.on && !w.dead) this.take(w, w.on);
       for (const w of this.walkers) this.stepWalker(w, dt); this.apart(dt);
       if (this.cars.some((c) => c.dead)) { for (const c of this.cars) if (c.dead) { this.drop(c); if (!c.job && c.away) this.keep(c); } this.cars = this.cars.filter((c) => !c.dead); }
       if (this.cars.some((c) => c.there)) this.cars = this.cars.filter((c) => !c.there);

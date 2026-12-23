@@ -91,7 +91,7 @@
   const ownerColor = (b) => (b.owner === NPC ? '#6d7f8a' : player(b.owner).color);
 
   // ---------- Anzeige ----------
-  const BAR = [['build', 'hammer', 'Bauen'], ['firms', 'store', 'Firmen'], ['jobs', 'clipboard-list', 'Aufträge'], ['market', 'coins', 'Markt'], ['concern', 'briefcase', 'Konzern'], ['rank', 'users', 'Mitspieler'], ['more', 'settings', 'Mehr']];
+  const BAR = [['build', 'hammer', 'Bauen'], ['firms', 'store', 'Firmen'], ['style', 'flower-2', 'Gestalten'], ['jobs', 'clipboard-list', 'Aufträge'], ['market', 'coins', 'Markt'], ['concern', 'briefcase', 'Konzern'], ['rank', 'users', 'Mitspieler'], ['more', 'settings', 'Mehr']];
   /** Gleicht vorhandenes HTML an, statt es zu ersetzen. So bleiben Eingaben und Fokus erhalten. */
   function morph(a, b) {
     for (let i = 0; i < b.childNodes.length; i++) {
@@ -251,6 +251,14 @@
       return team('chat') + '<div id="msgs">' + (S.chat.map((c) => { const p = player(c.from); return '<p><b style="color:' + esc(p.color) + '">' + esc(p.name) + '</b>' + esc(c.text) + '</p>'; }).join('') || '<p class="sub">Noch keine Nachrichten.</p>') + '</div><div class="line"><input id="say" maxlength="200" aria-label="Nachricht" placeholder="Nachricht"><button type="button" class="go" data-do="say">Senden</button></div>';
     },
     concern: () => Konzern.view(),
+    /** Eigener Bereich: alles, was Läden schöner macht und Kunden anlockt. */
+    style() {
+      const D = E.decor, l = mine().filter(D.suits), c = guideWorld().center(); if (!l.length) return head('Gestalten') + '<p>Hier machst du die Umgebung deiner Läden schöner. Das lockt mehr Kunden an. Du brauchst dafür zuerst ein eigenes Geschäft.</p>';
+      if (!l.some((b) => b.id === ui.shop)) ui.shop = l.slice().sort((a, b) => E.distKm(a.pos, c) - E.distKm(b.pos, c))[0].id; const b = byId.get(ui.shop), have = b.deko || [], now = D.charm(b, S.now), n = {}; for (const x of have) n[x[0]] = (n[x[0]] || 0) + 1;
+      return head('Gestalten') + field('shop', 'Welches Geschäft?', sel('shop', l.sort((x, y) => x.name.localeCompare(y.name)).map((x) => [x.id, x.name]), b.id)) + '<h3>Anziehung<span class="num">+' + nf(now * 100, 1) + ' % Kunden</span></h3><div class="meter good"><i style="width:' + (now / D.TOP * 100).toFixed(1) + '%"></i></div><p class="sub">' + (have.length ? have.length + ' von ' + D.MAX + ' Plätzen belegt. ' : '') + 'Mischen lohnt sich: Das Gleiche noch einmal bringt jedes Mal weniger.</p><div class="decor">' +
+        Object.entries(D.ITEMS).map(([k, t]) => { const low = S.me.rank < t.rank, sum = D.cost(full(b), k), more = D.charm(b, S.now, k) - now; return '<button type="button" class="' + (low ? 'locked' : S.me.cash < sum ? 'poor' : '') + '" data-do="' + (low ? 'open' : 'deko') + '" data-v="concern" data-k="' + k + '" title="' + esc(t.text) + '"><img src="' + Models.picture('deko:' + k, low ? '#9aa9b3' : S.me.color) + '" alt="" width="96" height="96">' + (n[k] ? '<em>' + n[k] + '</em>' : '') + '<b>' + t.name + '</b><span>' + (low ? icon('lock') + ' ' + esc(E.RANKS[t.rank].name) : eur(sum)) + '</span><small>' + (low ? '' : '+' + nf(more * 100, 1) + ' % Kunden') + '</small></button>'; }).join('') + '</div>' +
+        (have.length ? '<h3>Steht schon da</h3>' + Object.entries(n).map(([k, c]) => '<div class="offer">' + icon(D.ITEMS[k].icon) + '<b>' + (c > 1 ? c + ' × ' : '') + D.ITEMS[k].name + '</b><button type="button" data-do="undeko" data-k="' + k + '">Entfernen</button><span class="sub">Du bekommst ' + eur(Math.round(D.cost(full(b), k) * 0.5)) + ' zurück</span></div>').join('') : '');
+    },
     jobs: () => jobsView(),
     more() {
       return head('Mehr') + (game.solo ? '<h3>Allein spielen</h3><p>Dein Spielstand liegt in diesem Browser. Wenn du wiederkommst, werden bis zu 8 Stunden nachgerechnet.</p>' + (ui.sure ? '<div class="box"><p>Wirklich alles löschen? Das lässt sich nicht rückgängig machen.</p><div class="line"><button type="button" class="go" data-do="reset">Löschen</button><button type="button" data-do="unsure">Behalten</button></div></div>' : '<div class="wrap"><button type="button" data-do="sure">Neu anfangen</button></div>') :
@@ -312,7 +320,7 @@
       if (!needs && !t.rent && !t.power && out) { const cap = E.capacity(f, out), have = m.stock[out] || 0; h += '<h3>' + GOODS[out].name + ' im Lager</h3>' + bar(have, cap) + '<p class="sub">' + nf(have) + ' von ' + nf(cap) + ' ' + GOODS[out].unit + '</p>'; }
       if (b.house) h += roofBox(b, f);
       if (t.sell || t.rent || (t.guests && !t.once) || m.mode === 'haushalte') h += townBox(b);
-      h += '<div class="wrap">' + (b.type === 'zentrale' ? '<button type="button" class="go" data-do="toLab">' + icon('flask-conical') + ' Zum Labor</button>' : b.level < E.MAX_LEVEL ? '<button type="button" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>' + icon('arrow-up') + ' Auf Stufe ' + (b.level + 1) + ' ausbauen, ' + eur(up) + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
+      h += '<div class="wrap">' + (b.type === 'zentrale' ? '<button type="button" class="go" data-do="toLab">' + icon('flask-conical') + ' Zum Labor</button>' : b.level < E.MAX_LEVEL ? '<button type="button" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>' + icon('arrow-up') + ' Auf Stufe ' + (b.level + 1) + ' ausbauen, ' + eur(up) + '</button>' : '') + (E.decor.suits(b) ? '<button type="button" data-do="toStyle">' + icon('flower-2') + ' Gestalten' + (b.deko && b.deko.length ? ', +' + nf(E.decor.charm(b, S.now) * 100) + ' %' : '') + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
     } else if (part === 'ware') {
       if (t.sell || t.rent || t.charge || t.guests || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : t.guests ? 'Eintritt und Preise' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : t.guests ? 'Etwa ' + eur(t.guests.price * Math.sqrt(m.wealth) * m.price) + ' pro Gast. Teurer bringt mehr pro Gast, aber es kommen weniger.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
       if (goods.length) h += '<h3>Waren</h3>' + goods.map((g) => stockRow(b, f, g, site, coming[g] || 0)).join('');
@@ -475,6 +483,11 @@
   function startPlacing(type, mode, id, more) { clearPlan(); ui = { view: null }; placing = Object.assign({ type, mode, id }, more); document.body.classList.add('pick'); render(); }
   function stopPlacing() { placing = null; document.body.classList.remove('pick'); $('placer').hidden = true; clearPlan(); }
   function placeUnits(b, k) { startPlacing('stromspeicher', 'unit', b.id, { k, row: 1 }); GameMap.reach(b); GameMap.fly(b.pos, E.UNITS[k].gap < 20 ? 16.6 : 15.2, 45); }
+  /** Etwas aus „Gestalten“ aufstellen, passend zur Hauswand gedreht. */
+  function placeDeko(b, k) {
+    const o = Life.out(b.id), yaw = o ? Math.atan2(-o[0], o[1]) : 0, near = GameMap.map.getZoom() > 18 && E.distKm(GameMap.map.getCenter().toArray(), b.pos) < 0.1; startPlacing('stromspeicher', 'deko', b.id, { k, yaw: +yaw.toFixed(3) }); GameMap.range(b.pos, E.decor.reach(full(b)) / 1000); if (!near) GameMap.fly(b.pos, 19, 50, b.house && Life.facing({ pos: b.pos, ring: b.house.ring }) || undefined);
+  }
+  async function putDeko(pos) { const r = await act('decorate', { id: placing.id, k: placing.k, pos, yaw: placing.yaw }); if (r.ok) { Sound.play('bau', 0.6); render(); follow(); } }
   function placeMasts(b) { startPlacing('stromspeicher', 'mast', b.id); GameMap.reach(b); GameMap.fly(b.pos, 15, 40); }
   // Vorschau: folgt der Maus, bis man einen freien Platz antippt
   let mouse = null, hovered = 0;
@@ -486,6 +499,7 @@
       const b = byId.get(p.id), list = Array.from({ length: p.row }, (_, i) => Plan.shift(pos, (i - (p.row - 1) / 2) * E.UNITS[p.k].step, 0));
       const r = Plan.check(world, p.k, list, { rule: (q, before) => E.unitWhy(world, b, p.k, q, before.map((x) => [p.k, x.pos[0], x.pos[1]])) }); Plan.show(r); return r;
     }
+    if (p.mode === 'deko') { const r = Plan.deco(world, byId.get(p.id), p.k, pos, p.yaw); Plan.show(r); return r; }
     if (p.mode === 'mast') {
       const b = byId.get(p.id), line = E.mastLine(full(b), pos), r = Plan.check(world, 'mast', line.list); if (line.km > E.MAST.far) { r.ok = false; r.why = 'Das ist zu weit auf einmal, höchstens 1,5 km.'; } else if (line.km < 0.015) { r.ok = false; r.why = 'Zu nah am letzten Mast.'; }
       r.cost = line.cost; Plan.show(r, Plan.dots(line.from, pos)); return r;
@@ -511,8 +525,8 @@
   function setSpot(pos, house) {
     if (GameMap.map.getZoom() < Plan.NEAR) { if (!E.siteInfo(pos).land) return toast('Hier ist Wasser. Such dir einen Platz an Land.', 'fehler'); return GameMap.fly(pos, placing.type === 'flughafen' ? 15.8 : placing.type === 'hafen' ? 16.4 : 17, 45); }
     if (!solid()) { if (!house) return toast('Dafür brauchst du ein echtes Haus. Tippe eins an.', 'fehler'); return openHouse(house, placing.type); }
-    const r = preview(pos); if (!r.ok && (HOVER || placing.mode === 'unit' || placing.mode === 'mast')) { placing.pos = placing.site = null; render(); return toast(r.why, 'fehler'); }
-    if (placing.mode === 'unit') return putUnits(r.items.map((x) => x.pos)); if (placing.mode === 'mast') return putMast(pos);
+    const r = preview(pos); if (!r.ok && (HOVER || placing.mode === 'deko' || placing.mode === 'unit' || placing.mode === 'mast')) { placing.pos = placing.site = null; render(); return toast(r.why, 'fehler'); }
+    if (placing.mode === 'deko') return putDeko(pos); if (placing.mode === 'unit') return putUnits(r.items.map((x) => x.pos)); if (placing.mode === 'mast') return putMast(pos);
     placing.pos = pos; placing.blocked = r.why; placing.site = E.siteInfo(pos); $('tip').hidden = true; render();
   }
   function renderPlacer() {
@@ -521,6 +535,10 @@
     if (p.mode === 'mast') {
       const b = byId.get(p.id), n = (b.poles || []).length;
       return paint($('placer'), '<div class="row"><img src="' + Models.picture('mast', S.me.color) + '" alt="" width="64" height="64"><div><b>Leitung ziehen</b><br><span class="sub">Tippe dorthin, wo du Strom brauchst. Die Masten dazwischen kommen von selbst, alle 90 m einer für ' + eur(E.mastCost(full(b))) + '. Rund um jeden Mast ist auf 300 m Platz für Anlagen.' + (n ? ' ' + n + (n === 1 ? ' steht' : ' stehen') + ' schon.' : '') + '</span></div></div><div class="wrap"><button type="button" data-do="undoMast"' + (n ? '' : ' disabled') + '>Letzten abbauen</button><button type="button" class="go" data-do="unitsDone">Fertig</button></div>', 'pm');
+    }
+    if (p.mode === 'deko') {
+      const b = byId.get(p.id), D = E.decor, t = D.ITEMS[p.k], n = (b.deko || []).filter((x) => x[0] === p.k).length, now = D.charm(b, S.now);
+      return paint($('placer'), '<div class="row"><img src="' + Models.picture('deko:' + p.k, S.me.color) + '" alt="" width="64" height="64"><div><b>' + t.name + '</b><br><span class="sub">Tippe in der roten Linie um ' + esc(b.name) + ' auf einen freien Platz. ' + (n ? n + (n === 1 ? ' steht' : ' stehen') + ' schon. ' : '') + 'Das nächste kostet ' + eur(D.cost(full(b), p.k)) + ' und bringt ' + nf((D.charm(b, S.now, p.k) - now) * 100, 1) + ' % mehr Kunden.</span></div></div><div class="wrap"><button type="button" data-do="spin" data-n="1" title="Auch mit der Taste R">' + icon('undo-2') + ' Drehen</button><button type="button" data-do="undoDeko"' + ((b.deko || []).length ? '' : ' disabled') + '>Rückgängig</button><button type="button" class="go" data-do="dekoDone">Fertig</button></div>', 'pd' + p.k);
     }
     if (p.mode === 'unit') {
       const b = byId.get(p.id), u = E.UNITS[p.k], n = (b.units || []).filter((x) => x[0] === p.k).length;
@@ -681,6 +699,8 @@
     sure: () => { ui.sure = true; render(); }, unsure: () => { ui.sure = false; render(); }, async demolish() { if ((await act('demolish', { id: ui.id }, 'Firma abgegeben.')).ok) { close(); render(); } },
     takeJob: (d) => act('takeJob', { id: d.id }, 'Auftrag angenommen. Die Zeit läuft.'), dropJob: (d) => act('dropJob', { id: d.id }), async deliver(d) { const r = await act('deliver', { id: d.id }); if (r.ok) toast(nf(r.q) + ' geliefert.', 'geld'); },
     repair: (d) => act('repair', { id: d.id }, 'Der Reparaturtrupp hat alles wieder angeschlossen.'), loan: (d) => act('loan', { sum: +d.n }, 'Das Geld ist auf deinem Konto.'), repay: (d) => act('repay', { sum: d.n === 'alles' ? 'alles' : +d.n }, 'Zurückgezahlt.'),
+    deko: (d) => placeDeko(byId.get(ui.shop), d.k), spin: (d) => { placing.yaw = +((placing.yaw + (d.n || 1) * Math.PI / 8) % (Math.PI * 2)).toFixed(3); follow(); }, undoDeko: () => act('undecorate', { id: placing.id }).then(() => { render(); follow(); }), dekoDone: () => { const s = placing.id; open('style', { shop: s }); }, toStyle: () => open('style', { shop: ui.id }),
+    async undeko(d) { const l = byId.get(ui.shop).deko || [], i = l.map((x) => x[0]).lastIndexOf(d.k), r = await act('undecorate', { id: ui.shop, i }); if (r.ok) toast(E.decor.ITEMS[r.k].name + ' entfernt, ' + eur(Math.round(r.sum)) + ' zurück.', 'geld'); },
     part: (d) => { ui.part = d.v; render(); }, span: (d) => { ui.span = d.v; render(); }, allBars: () => { ui.all = true; render(); }, mia: (d) => { Guide.click(d.v); render(); }, helper: () => { Guide.on = !Guide.on; store.set('mia', Guide.on ? '' : 'aus'); render(); }, again: () => { Guide.on = true; store.set('mia', ''); Guide.again(); render(); }, toFoes: () => open('concern', { part: 'rivalen' }), hireTruck: (d) => { ui.rent = !!d.v; render(); },
     async shares(d) { const r = await act('buyShares', { id: d.id, n: +d.n }); if (r.ok) toast(r.all ? E.RIVALS[d.id].name + ' gehört jetzt komplett dir!' : r.n + ' % von ' + E.RIVALS[d.id].name + ' gekauft.', r.all ? 'ziel' : 'geld'); }, async unshare(d) { const r = await act('sellShares', { id: d.id, n: +d.n }); if (r.ok) toast('Anteile für ' + eur(Math.round(r.sum)) + ' verkauft.', 'geld'); },
     async refill() { const r = await act('refill', { id: ui.id, own: ui.rent ? false : undefined }); if (r.ok) toast('Der LKW ist unterwegs. Ankunft in etwa ' + time(r.ms) + '.', 'geld'); },
@@ -700,8 +720,8 @@
   }, Konzern.DO);
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b && S) { Sound.play('klick', 1, 0.05); DO[b.dataset.do](b.dataset); } });
   document.addEventListener('input', (e) => { if (e.target.id === 'price') $('priceOut').textContent = e.target.value; if (e.target.id === 'volume') { Sound.volume = e.target.value / 100; store.set('laut', e.target.value); } });
-  document.addEventListener('change', (e) => { if (e.target.id === 'collect') act('collect', { id: ui.id, on: e.target.checked }); if (e.target.id === 'auto') act('settings', { id: ui.id, auto: e.target.checked ? 'alles' : 'aus' }); if (e.target.id === 'price') act('settings', { id: ui.id, price: e.target.value / 100 }); if (e.target.id === 'adAt') { ui.adAt = e.target.value; render(); } if (e.target.id === 'mGood') { ui.good = e.target.value; render(); } });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S) { if (placing && placing.mode !== 'start') stopPlacing(); else close(); render(); } if (e.key === 'Enter' && e.target.id === 'say') DO.say(); });
+  document.addEventListener('change', (e) => { if (e.target.id === 'shop') { ui.shop = e.target.value; render(); } if (e.target.id === 'collect') act('collect', { id: ui.id, on: e.target.checked }); if (e.target.id === 'auto') act('settings', { id: ui.id, auto: e.target.checked ? 'alles' : 'aus' }); if (e.target.id === 'price') act('settings', { id: ui.id, price: e.target.value / 100 }); if (e.target.id === 'adAt') { ui.adAt = e.target.value; render(); } if (e.target.id === 'mGood') { ui.good = e.target.value; render(); } });
+  document.addEventListener('keydown', (e) => { if (/^r$/i.test(e.key) && S && placing && placing.mode === 'deko' && !/INPUT|SELECT/.test(e.target.tagName)) DO.spin({ n: e.shiftKey ? -1 : 1 }); if (e.key === 'Escape' && S) { if (placing && placing.mode !== 'start') stopPlacing(); else close(); render(); } if (e.key === 'Enter' && e.target.id === 'say') DO.say(); });
   $('goal').addEventListener('click', () => open($('goal').dataset.v)); $('firmBtn').addEventListener('click', () => open('concern'));
 
   function onPick({ pos, firm, house, depot }) {

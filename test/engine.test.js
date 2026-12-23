@@ -307,3 +307,9 @@ test('Buchhaltung: Einnahmen minus Ausgaben ergeben genau das neue Geld, Tage we
   assert.ok(Math.abs((p.cash - c0) - (sum(p.book.in) - sum(p.book.out) - b0)) < 0.5, 'Kasse und Buch passen zusammen'); assert.ok(p.book.in.reise > 0 && p.book.out.haus > 0); assert.ok(p.book.line.length >= 4);
   run(w, 11); assert.equal(p.book.days.length >= 1, true); const s = E.view(w, a).mine[0].book; assert.ok(s.days.length >= 1); JSON.stringify(w);
 });
+test('Gestalten: Schönes lockt Kunden an, Gleiches wirkt immer weniger, nichts überlappt', () => {
+  const w = fresh(), a = player(w, 'Anna'), p = w.players[a], id = ok(E.command(w, a, 'start', { type: 'eiswagen', pos: BERLIN })).id; p.cash = 1e6; p.goal = 99; p.rank = 0; const b = w.buildings[id], at = (x, y) => [BERLIN[0] + x / 67750, BERLIN[1] + y / 110540], put = (k, x, y, yaw) => E.command(w, a, 'decorate', { id, k, pos: at(x, y), yaw });
+  no(put('baum', 0, 0), /Platz/); no(put('baum', 500, 0), /zu weit/); no(put('parkplatz', 20, 0), /Rang/); no(put('quatsch', 20, 0), /gibt es nicht/); ok(put('baum', 12, 0)); no(put('beet', 12.5, 0), /schon etwas/); ok(put('baum', 18, 0)); const two = E.decor.charm(b, w.now); assert.ok(two > 0.03 && two < 0.04); ok(put('beet', 24, 0, 0.7)); assert.ok(E.decor.charm(b, w.now) > two + 0.019);
+  const c0 = p.cash; ok(E.command(w, a, 'undecorate', { id, i: 0 })); assert.ok(p.cash > c0); assert.equal(b.deko.length, 2); assert.equal(E.view(w, a).world.buildings.find((x) => x.id === id).deko.length, 2); p.rank = 7; for (let i = 0; i < 40; i++) put(Object.keys(E.decor.ITEMS)[i % 9], -55 + (i % 8) * 13, -45 + Math.floor(i / 8) * 13); assert.ok(b.deko.length > 15 && b.deko.length <= 30); assert.ok(E.decor.charm(b, w.now) <= E.decor.TOP); run(w, 1); JSON.stringify(w);
+  ok(E.command(w, a, 'move', { id, pos: at(3000, 0) })); assert.ok(!b.deko, 'beim Umstellen bleibt nichts zurück');
+});

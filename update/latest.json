@@ -1,11 +1,11 @@
 {
-  "version": "0.16.0",
-  "file": "game-0.16.0.json.gz",
-  "size": 1679949,
-  "sha256": "392aef4bc5036fbd0bf2cb59957c6b0dd9ac806914d4e027d95b4fb7f830628b",
+  "version": "0.17.0",
+  "file": "game-0.17.0.json.gz",
+  "size": 1705590,
+  "sha256": "4db078863c06e35859dee986c395cb10e6e0ed0fce15472cafc9082f08c1dba9",
   "notes": [
-    "Statistik im Konzern: Vermögen, Einnahmen und Ausgaben als Diagramm, dazu der Gewinn jeder Firma",
-    "Mia, deine Assistentin, zeigt neuen Spielern die ersten Schritte und meldet sich, wenn etwas fehlt",
-    "Behoben: Häfen und Flughäfen haben ihr Geld doppelt gutgeschrieben"
+    "Lebendige Stadt: Busse halten an Haltestellen, Züge fahren auf den echten Gleisen, dazu Fahrräder, Hunde, Polizei, Feuerwehr und Rettungswagen",
+    "Neuer Bereich Gestalten: Baum, Blumenbeet, Bank, Laterne, Schild, Fahrradständer, Terrasse, Parkplatz und Springbrunnen locken mehr Kunden an",
+    "Terrassen wirken im Sommer doppelt"
   ]
 }

@@ -17,7 +17,7 @@ const Plan = (() => {
     for (const l of G.lines) if (l.a < x + w + l.half && l.c > x - w - l.half && l.b < y + d + l.half && l.e > y - d - l.half && l.pts.some((p, i) => i && cuts(l.pts[i - 1], p, x, y, w + l.half, d + l.half))) return l.kind;
     return '';
   }
-  const TEXT = { haus: 'Hier steht ein Haus.', wasser: 'Hier ist Wasser.', strasse: 'Hier verläuft eine Straße.', gleis: 'Hier verläuft ein Gleis oder Bach.', firma: 'Hier steht schon eine Firma.', anlage: 'Hier stehen schon Solarpanels oder Windräder.', mast: 'Hier steht ein Strommast.', lager: 'Hier steht ein Großlager.' };
+  const TEXT = { haus: 'Hier steht ein Haus.', wasser: 'Hier ist Wasser.', strasse: 'Hier verläuft eine Straße.', gleis: 'Hier verläuft ein Gleis oder Bach.', firma: 'Hier steht schon eine Firma.', anlage: 'Hier stehen schon Solarpanels oder Windräder.', mast: 'Hier steht ein Strommast.', lager: 'Hier steht ein Großlager.', deko: 'Hier steht schon etwas.' };
   const shift = (pos, x, y) => [pos[0] + x / (111320 * Math.cos(pos[1] * Math.PI / 180)), pos[1] + y / 110540];
 
   /** Prüft Gebäude vom selben Typ an mehreren Orten. rule(ort, frühere) nennt einen Grund aus den Spielregeln. */
@@ -33,6 +33,13 @@ const Plan = (() => {
     return { type, items, ok: !text, why: text };
   }
 
+  /** Prüft etwas aus „Gestalten“, das gedreht stehen kann. */
+  function deco(world, b, k, pos, yaw) {
+    const [w, d] = E.decor.ITEMS[k].size, nx = Math.max(1, Math.round(w / 0.9)), ny = Math.max(1, Math.round(d / 0.9)), cw = w / nx, cd = d / ny, s = Math.sin(yaw), c = Math.cos(yaw), r = Math.max(cw, cd) * 0.9, G = Cargo.ground(pos, Math.max(w, d) + 4), cells = []; let bad = E.decor.why(world, b, k, pos, yaw); const all = !!bad;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const u = (2 * i + 1) * cw - w, v = (2 * j + 1) * cd - d, x = u * c - v * s, y = u * s + v * c, q = why(G, [], x, y, r, r); if (q && !bad) bad = TEXT[q]; cells.push([x, y, cw, cd, !q && !all]); }
+    return { type: 'deko:' + k, yaw, items: [{ pos, ok: !bad, cells }], ok: !bad, why: bad };
+  }
+
   // ---------- Zeichnen ----------
   const tile = (v, p, w, d, yaw, color, alpha) => { const s = Math.sin(yaw), c = Math.cos(yaw), q = (x, y) => v.push(p[0] + x * c - y * s, p[1] + x * s + y * c, p[2] + 0.3, color[0] * alpha, color[1] * alpha, color[2] * alpha, alpha); q(-w, -d); q(w, -d); q(w, d); q(-w, -d); q(w, d); q(-w, d); };
   const at = (pos) => { const p = Life.local(pos); return [p[0], p[1], Life.height(p[0], p[1])]; };
@@ -40,11 +47,11 @@ const Plan = (() => {
   /** Zeigt das Ergebnis von check auf der Karte. trail = Orte entlang einer neuen Leitung. */
   function show(r, trail) {
     if (!r) { Life.plan(null); around = []; return; } if (!Life.anchor) return; const v = around.slice();
-    for (const it of r.items) { const p = at(it.pos), [W, D] = E.spaceOf(r.type); if (W < 6) tile(v, p, W + 1.3, D + 1.3, 0, it.ok ? GOOD : BAD, 0.6);       // Rand um kleine Sachen, sonst verdeckt das Modell seine Felder
-      for (const [x, y, w, d, ok] of it.cells) tile(v, [p[0] + x, p[1] + y, p[2]], w - 0.16, d - 0.16, 0, ok ? GOOD : BAD, ok ? 0.7 : 0.74); }
+    for (const it of r.items) { const p = at(it.pos), [W, D] = E.spaceOf(r.type); if (W < 6 && !r.yaw && r.yaw !== 0) tile(v, p, W + 1.3, D + 1.3, 0, it.ok ? GOOD : BAD, 0.6);       // Rand um kleine Sachen, sonst verdeckt das Modell seine Felder
+      for (const [x, y, w, d, ok] of it.cells) tile(v, [p[0] + x, p[1] + y, p[2]], w - 0.1, d - 0.1, r.yaw || 0, ok ? GOOD : BAD, ok ? 0.7 : 0.74); }
     const dot = 0.6 * 2 ** Math.max(0, Math.min(2.6, 17 - Life.zoom)); if (r.type === 'mast') for (const it of r.items) tile(v, at(it.pos), dot * 2, dot * 2, Math.PI / 4, it.ok ? GOOD : BAD, 0.9);
     for (const q of trail || []) tile(v, at(q), dot, dot, 0, r.ok ? GOOD : BAD, 0.85);
-    Life.plan({ tiles: v, first: around.length / 7, models: r.items.map((it) => ({ type: r.type, pos: it.pos, tint: TINT[it.ok], color: PAINT[it.ok] })) });
+    Life.plan({ tiles: v, first: around.length / 7, models: r.items.map((it) => ({ yaw: r.yaw, type: r.type, pos: it.pos, tint: TINT[it.ok], color: PAINT[it.ok] })) });
   }
   /** Rote Flächen um alles schon Gebaute, damit man freie Plätze sofort sieht. */
   function frame(world, pos, skip) {
@@ -52,5 +59,5 @@ const Plan = (() => {
   }
   /** Punkte alle paar Meter von a nach b. */
   function dots(a, b) { const n = Math.min(120, Math.max(1, Math.round(E.distKm(a, b) * 1000 / 7))); return Array.from({ length: n }, (_, i) => [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); }
-  return { NEAR, check, show, frame, shift, dots };
+  return { NEAR, check, deco, show, frame, shift, dots };
 })();

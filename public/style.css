@@ -237,3 +237,8 @@ body[data-hint=build] #bar [data-v=build]::after, body[data-hint=firms] #bar [da
 @keyframes ring { from { transform: scale(.94); opacity: 1; } to { transform: scale(1.18); opacity: 0; } }
 @media (max-width: 720px) { #guide { left: 8px; right: 8px; bottom: 76px; max-width: none; } #guide .me { width: 56px; height: 56px; } .side #guide { display: none; } body.pick #guide { left: 8px; top: 72px; } }
 @media (max-width: 1100px) and (min-width: 721px) { .side #guide .say { display: none; } }
+
+/* Gestalten */
+.decor { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; } .decor button { position: relative; display: grid; justify-items: center; gap: 1px; padding: 6px 4px 9px; border-radius: 14px; line-height: 1.25; background: var(--tint); } .decor img { width: 100%; max-width: 92px; height: auto; } .decor b { font-size: 13.5px; font-weight: 700; } .decor span { font-size: 13px; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 3px; } .decor small { font-size: 12.5px; font-weight: 600; color: var(--good); min-height: 1.2em; } .decor em { position: absolute; top: 6px; right: 6px; font-style: normal; font-size: 12px; font-weight: 700; background: var(--ink); color: #fff; border-radius: 9px; min-width: 20px; padding: 1px 6px; }
+.decor .locked { opacity: .65; } .decor .poor span { color: var(--bad); } .meter.good i { background: var(--good); }
+@media (max-width: 720px) { #bar button { font-size: 10.5px; } }

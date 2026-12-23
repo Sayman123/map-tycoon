@@ -52,3 +52,12 @@ test('Hausarten: Wohnhaus, Laden, Schule und Schuppen', () => {
   const kinds = (art) => { const c = {}; for (let i = 0; i < 600; i++) { const k = E.describeHouse({ area: 300, height: 12 }, [13 + i * 0.001, 52], 1e12, art).kind; c[k] = (c[k] || 0) + 1; } return c; };
   const w = kinds('wohn'), g = kinds('gewerbe'); assert.ok(w.bewohnt > 380 && w.leer > 90 && !w.gesperrt); assert.ok(g.gewerbe > 280 && !g.bewohnt); assert.deepEqual(Object.keys(kinds('amt')), ['gesperrt']);
 });
+test('Busse halten an Haltestellen, bleiben auf großen Straßen und stauen nichts zu', () => {
+  const S = new T.Sim(rnd); S.setRoads(town(), [0, 0], 320); let n = 0, side = 0, count = 0; S.onStop = () => n++; assert.ok(S.lanes.some((l) => l.stop)); const more = () => { while (S.cars.filter((c) => c.bus).length < 2 && S.addCar({ L: 12.3, W: 1.3, big: true, bus: true })); }; more(); assert.ok(S.cars.length);
+  fill(S, 45, 60); let way = 0, k = 0; for (let i = 0; i < 60 * 150; i++) { S.step(1 / 60); if (i % 60 === 0) { more(); fill(S, 45, 60); for (const c of S.cars) { if (c.bus) { count++; if (!c.on.in && c.on.link.rank < 3) side++; } else { way += c.v; k++; } } } }
+  console.log('Halte', n, 'Nebenstraße', (side / count).toFixed(2), 'Tempo', (way / k * 3.6).toFixed(0)); assert.ok(n > 2); assert.ok(side / count < 0.35); assert.ok(way / k > 2);
+});
+test('Geschlossener Bahnübergang hält die Autos auf', () => {
+  const S = new T.Sim(rnd); S.setRoads([{ pts: [[-300, 0], [300, 0]], cls: 'secondary', oneway: 0, level: '0' }, { pts: [[-300, 200], [300, 200]], cls: 'minor', oneway: 0, level: '0' }], [0, 0], 320); const z = S.zebra([0, -20], [0, 20]); assert.ok(z.hits >= 2); fill(S, 10, 0); S.shut = [z]; let through = 0; const side = new Map();
+  for (let i = 0; i < 60 * 30; i++) { S.step(1 / 60); if (i > 300) for (const c of S.cars) if (Math.abs(c.fy) < 10) { const s = Math.sign(c.fx); if (side.has(c) && side.get(c) !== s && Math.abs(c.fx) < 5) through++; side.set(c, s); } } assert.equal(through, 0); S.shut = []; let go = 0; for (let i = 0; i < 60 * 20; i++) { S.step(1 / 60); for (const c of S.cars) if (Math.abs(c.fx) < 1 && Math.abs(c.fy) < 10) go++; } assert.ok(go > 0);
+});
