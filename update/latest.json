@@ -1,11 +1,12 @@
 {
-  "version": "0.11.0",
-  "file": "game-0.11.0.json.gz",
-  "size": 1570246,
-  "sha256": "31cb8acf2dfabc911f3f1419cdabda6dc68d1d1e15a00c239435c0d6cb9f103d",
+  "version": "0.12.0",
+  "file": "game-0.12.0.json.gz",
+  "size": 1602565,
+  "sha256": "314d011cd9377f43161a3b80ed24fa6154ab8611d571c5d223d7d96d8c84c83e",
   "notes": [
-    "Aufträge: Stadtfeste, Hotels und Baustellen fragen bei dir an, du bekommst Geld und Bekanntheit",
-    "Bank: Leih dir Geld, wachse schneller und zahle laufend Zinsen",
-    "Ereignisse: Hitzewelle, Stadtfest, Bauboom oder Sturm verändern, was die Leute kaufen, und Stürme legen Stromleitungen lahm"
+    "Häfen und Flughäfen: Deine Schiffe und Flugzeuge fahren sichtbar um die ganze Welt",
+    "Schick deine Waren mit und verkaufe sie in New York, Shanghai oder Tokio",
+    "Gut versorgte Bezirke wachsen, neue Wohnhäuser entstehen und bringen mehr Kunden",
+    "Geräusche und Musik, einstellbar unter Mehr"
   ]
 }

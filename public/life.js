@@ -152,7 +152,7 @@ const Life = (() => {
     g.disable(g.BLEND); g.useProgram(prog); for (const x of plans.models) { single.n = 0; single.add(...x.at); g.uniform3fv(loc.tint, x.tint); draw(ready(x.k), single); }
     g.bindVertexArray(flat.vao); g.useProgram(flat.p); g.enable(g.BLEND); g.depthMask(false); g.drawArrays(g.TRIANGLES, plans.first, plans.tiles.length / 7 - plans.first); g.depthMask(true); g.disable(g.BLEND); g.useProgram(prog); g.uniform3fv(loc.tint, sky);   // noch einmal über den Boden des Modells
   }
-  const plates = [];
+  const plates = [], HOMES = ['#c9764f', '#8a9a5b', '#5f7f95', '#b5533c', '#a98a5a', '#6f8f86']; let fields = [];
   /** Schild auf einem Mast, von beiden Seiten lesbar. */
   function post(x, y, z, c, logo, k) { put(statics, 'sign').add(x, y, z, 0, k, 0, c); for (const e of [-1, 1]) plates.push([x, y + e * 0.09 * k, z + 3.55 * k, 0, e, 0.7 * k, c, logo, 1]); }
   function place() {
@@ -170,6 +170,8 @@ const Life = (() => {
       for (const u of b.units || []) { const q = local([u[1], u[2]]), zz = lift([u[1], u[2]]); put(statics, u[0]).add(q[0], q[1], zz, E.UNITS[u[0]].kind === 'solar' && b.pos[1] < 0 ? Math.PI : 0, 1, u[1] * 5e4 % 6, c); }
     }
     for (const d of world.depots || []) if (d.set) { const p = local(d.pos); if (Math.abs(p[0]) < 4000 && Math.abs(p[1]) < 4000) put(statics, 'depot').add(p[0], p[1], lift(d.pos), d.yaw, d.k, 0, hex(E.DEPOTS[d.n].color)); }
+    for (const h of world.homes || []) { const p = local(h.pos), n = Math.abs(Math.round(h.pos[0] * 1e5 + h.pos[1] * 1e5)); if (Math.abs(p[0]) < 4000 && Math.abs(p[1]) < 4000) put(statics, 'mietshaus').add(p[0], p[1], lift(h.pos), h.yaw, 1, 0, hex(HOMES[n % HOMES.length])); }
+    fields = world.buildings.filter((b) => b.fleet && E.TYPES[b.type].line === 'luft').map((b) => ({ b, p: local(b.pos), z: lift(b.pos), k: 1 + (b.level - 1) * 0.08, c: hex(colors[b.owner] || '#d93a26') })).filter((f) => Math.abs(f.p[0]) < 4000 && Math.abs(f.p[1]) < 4000);
     Decals.set('fest', plates); if (gl) cables(); follow(); if (sim.foot) doors(); if (map) map.triggerRepaint();
   }
   /** Sonnenfolger zeigen von Osten nach Westen immer zur Sonne, nachts nach vorn. */
@@ -239,6 +241,9 @@ const Life = (() => {
     const L = []; for (const k in moving) moving[k].n = 0; const near = zoom > 17.2, mx = sim.mid[0], my = sim.mid[1], c = local(map.getCenter()), kc = SCALE * clamp(1 + (16.4 - zoom) * 0.5, 1, 1.7), kp = clamp(1.05 + (18.3 - zoom) * 0.28, 1.05, 1.75), dark = [0, 0, 0], white = [1, 1, 1];
     Cargo.draw((x, y, z, yaw, color, logo) => { if (logo) { const s = Math.sin(yaw), o = Math.cos(yaw); for (const e of [-1, 1]) { const a = e * 1.29, b = -1.15; L.push([x + (a * o - b * s) * kc, y + (a * s + b * o) * kc, z + 2.52 * kc, o * e, s * e, 0.7 * kc, color, logo, 0]); } } const close = near && (x - c[0]) ** 2 + (y - c[1]) ** 2 < 20000; put(moving, close ? 'clkw' : 'dlkw').add(x, y, z, yaw, kc, 0, color); put(moving, 'lkwShadow').add(x, y, z, yaw, kc, 0, dark); if (Sky.state.night > 0.05) put(moving, 'beamLight').add(x, y, z, yaw, kc * 1.25, 0, dark); }, (x, y, z, yaw, phase, color, i) => { put(moving, 'p' + (i ? 3 : 0)).add(x, y, z, yaw, kp * 1.05, phase % TAU, color, LEGS[0]); put(moving, 'manShadow').add(x, y, z, 0, kp, 0, dark); }, (x, y, z, yaw) => put(moving, 'crate').add(x, y, z, yaw, 1, 0, white)); Decals.set('lkw', L);
     for (const o of sim.cars) { if (o.job) continue; const close = near && (o.x - c[0]) ** 2 + (o.y - c[1]) ** 2 < 12000; put(moving, (close ? 'c' : 'd') + o.kind).add(o.x, o.y, o.z, o.yaw, kc, 0, o.paint); put(moving, 'carShadow').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); if (Sky.state.night > 0.05) put(moving, 'beamLight').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); }
+    for (const f of fields) for (const t0 of f.b.fleet) {          // Flugzeuge rollen, starten und landen am Flughafen
+      const q = Fleet.pose(f.b, t0, clock + performance.now() - clockAt); if (!q) continue; if (!meshes.plane) ready('plane', Fleet.plane()); const x = f.p[0] + q[0] * f.k, y = f.p[1] + q[1] * f.k; put(moving, 'plane').add(x, y, f.z + q[2] * f.k, q[3], f.k, 0, f.c); if (q[2] < 60) put(moving, 'lkwShadow').add(x, y, f.z + 0.2, q[3], 4 * f.k, 0, dark);
+    }
     if (zoom >= PEOPLEZ) for (const w of sim.walkers) if (!w.hidden) { const close = near && (w.x - c[0]) ** 2 + (w.y - c[1]) ** 2 < 5000, k = w.kind; put(moving, (close ? 'p' : 'q') + k).add(w.x, w.y, w.z, w.yaw, kp, w.moving ? w.phase + 0.01 : 0, w.top, w.legs); put(moving, 'manShadow').add(w.x, w.y, w.z, 0, kp, 0, dark); }
   }
   /** Schickt jemanden vom Gehweg in den Laden oder an den Eiswagen. */
@@ -249,7 +254,7 @@ const Life = (() => {
     const path = [], lat = sim.lat(w), k = Math.sign(r.s - w.s); for (let v = w.s + k * 4; (r.s - v) * k > 0; v += k * 4) path.push(sim.curb(r.l, v, r.side, lat)); path.push(sim.curb(r.l, r.s, r.side, lat));
     const front = [s.door[0] + s.out[0] * 2.6, s.door[1] + s.out[1] * 2.6], goal = mobile ? [s.door[0] - 1 + n * 1.1, s.door[1] - (n % 2) * 0.6] : [s.door[0] + s.out[0] * 0.3, s.door[1] + s.out[1] * 0.3];
     slot[n] = true; w.free = () => { slot[n] = false; }; w.calm = true; if (!mobile) path.push(front); w.path = path.concat([goal]);
-    w.then = () => { w.wait = rnd(4, 9); w.l = null; if (mobile) w.yaw = Math.atan2(s.out[0], -s.out[1]); else w.hidden = true; w.after = () => { w.free(); w.free = null; w.hidden = false; w.path = [front]; }; };
+    w.then = () => { if (s.b.owner === my && Life.onSale) Life.onSale(); w.wait = rnd(4, 9); w.l = null; if (mobile) w.yaw = Math.atan2(s.out[0], -s.out[1]); else w.hidden = true; w.after = () => { w.free(); w.free = null; w.hidden = false; w.path = [front]; }; };
   }
   /** Bewohner ziehen aus: Sie kommen nacheinander aus dem Haus. */
   function leave(house, n) {

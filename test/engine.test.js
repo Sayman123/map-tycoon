@@ -27,7 +27,7 @@ test('Eiswagen verdient von allein und bestellt nach', () => {
 });
 test('Alle Firmen: Einnahmen und Amortisation bleiben im Rahmen', () => {
   for (const type of Object.keys(E.TYPES)) {
-    if (type === 'lager') continue;
+    if (type === 'lager' || E.TYPES[type].line) continue;
     const w = fresh(), p = player(w, 'Test'); w.players[p].starter = false; w.players[p].cash = 1e6; w.players[p].goal = 99;
     const pos = /kautschuk|baumwoll/.test(type) ? [101.7, 3.2] : /hof|forst|mine|park|fabrik|werk|weberei|speicher|brunnen/.test(type) ? [12.2, 53.3] : BERLIN;
     const { id } = ok(E.command(w, p, 'build', needsHouse(type) ? { type, ...findKind(pos, 'leer') } : { type, pos }));
@@ -247,4 +247,19 @@ test('Ereignisse: Hitzewelle hebt den Umsatz, Sturm legt Strom lahm', () => {
   const s = ok(E.command(w, p, 'build', { type: 'stromspeicher', pos: [12.2, 53.3] })).id; ok(E.command(w, p, 'unit', { id: s, k: 'wind1', list: [[12.202, 53.3]] })); E.startEvent(w, 'sturm', w.buildings[s]); run(w, 1); assert.ok(w.buildings[s].broken); assert.equal(E.weather([12.2, 53.3], w.now).kind, 'sturm');
   const have = w.buildings[s].stock.strom || 0; run(w, 1); assert.ok((w.buildings[s].stock.strom || 0) <= have); ok(E.command(w, p, 'repair', { id: s })); assert.ok(!w.buildings[s].broken); no(E.command(w, p, 'repair', { id: s }), /in Ordnung/); run(w, 5); assert.notEqual(E.weather([12.2, 53.3], w.now).name, 'Hitzewelle');
   w.newsAt = 0; for (let i = 0; i < 40; i++) run(w, 1); assert.ok(w.lastNews);
+});
+test('Häfen und Flughäfen: Routen, Einnahmen, Ladung und billigere Fracht', () => {
+  const w = fresh(), [p, P] = rich(w); P.cash = 5e6; const HH = [9.7, 53.6]; no(E.command(w, p, 'build', { type: 'hafen', pos: MUC }), /Meer/);
+  const h = ok(E.command(w, p, 'build', { type: 'hafen', pos: HH })).id, H = w.buildings[h]; const c0 = P.cash; run(w, 1); assert.ok(P.cash <= c0); no(E.command(w, p, 'route', { id: h, to: 999 }), /ungültig/); no(E.command(w, p, 'route', { id: h, to: 0 }), /keinen Weg/);
+  const ny = E.targets('see').find((t) => t.name === 'New York').i, sh = E.targets('see').find((t) => t.name === 'Shanghai').i; assert.ok(E.routePlan(H, sh).km > 17500 && E.routePlan(H, sh).km < 23000, 'Weg ' + E.routePlan(H, sh).km); ok(E.command(w, p, 'route', { id: h, to: ny })); assert.ok(H.route.km > 5500 && H.route.km < 9000);
+  H.stock.sneaker = 100; const c1 = P.cash; run(w, 6); assert.equal(H.stock.sneaker, 0); assert.ok(H.last.sum > 100 * 95 * 0.6, 'Erlös ' + H.last.sum); assert.ok(P.cash > c1 + H.last.sum); H.level = 3; run(w, 1); assert.equal(H.fleet.length, 3); assert.equal(E.view(w, p).world === undefined, false);
+  const perMin = H.route.fee, pay = H.base / perMin; assert.ok(pay > 60 && pay < 260, 'Hafen zurück nach ' + pay);
+  const f = ok(E.command(w, p, 'build', { type: 'flughafen', pos: [9.9, 53.75] })).id, F = w.buildings[f]; const jfk = E.targets('luft').find((t) => t.name === 'New York City').i; ok(E.command(w, p, 'route', { id: f, to: jfk })); assert.ok(F.base / F.route.fee > 60 && F.base / F.route.fee < 260, 'Flughafen ' + F.base / F.route.fee);
+  assert.equal(E.routePhase(F, w.now, w.now + 1000)[0], 'laden'); assert.equal(E.routePhase(F, w.now, w.now + 20000)[0], 'hin'); assert.equal(E.routePhase(F, w.now, w.now + 20000 + F.route.ms)[0], 'dort'); no(E.command(w, p, 'route', { id: Object.keys(w.buildings)[0], to: 1 }), /gehört dir nicht/);
+});
+test('Bezirke wachsen, wenn alles da ist, und schrumpfen ohne Versorgung', () => {
+  const w = fresh(), [p, P] = rich(w); w.newsAt = 1e18; const ids = []; for (const type of ['supermarkt', 'kiosk']) { const i = ok(E.command(w, p, 'build', { type, ...findKind([13.405 + ids.length * 0.004, 52.52], 'leer') })).id; ok(E.command(w, p, 'hire', { id: i, who: 'all' })); w.buildings[i].auto = 'alles'; ids.push(i); }
+  run(w, 40); const t = E.view(w, p).towns[0]; assert.ok(t.g > 0.1, 'Wachstum ' + t.g); assert.ok(t.have.includes('lebensmittel')); assert.ok(t.room >= 1);
+  const at = [w.buildings[ids[0]].pos[0] + 0.004, w.buildings[ids[0]].pos[1] + 0.003]; ok(E.command(w, p, 'townSpot', { k: t.k, pos: at, yaw: 1 })); no(E.command(w, p, 'townSpot', { k: t.k, pos: at, yaw: 1 }), /schon etwas|nicht gebaut/); no(E.command(w, p, 'townSpot', { k: '__proto__', pos: at, yaw: 1 }), /nicht gebaut/); assert.equal(E.view(w, p).world.homes.length, 1);
+  assert.match(E.taken(E.view(w, p).world, 'brunnen', at) || '', /./); for (const i of ids) w.buildings[i].on = false; run(w, 60); assert.ok(E.view(w, p).towns[0].g < t.g);
 });

@@ -50,7 +50,7 @@ const GameMap = (() => {
         osm: { type: 'vector', url: TILES, attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Daten von <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
         firms: { type: 'geojson', data: empty }, models: { type: 'geojson', data: empty }, ghost: { type: 'geojson', data: empty },
         kinds: { type: 'geojson', data: empty, maxzoom: 14, tolerance: 0, buffer: 8 }, shops: { type: 'geojson', data: empty },
-        depots: { type: 'geojson', data: empty }, range: { type: 'geojson', data: empty }, routes: { type: 'geojson', data: empty }, ships: { type: 'geojson', data: empty },
+        depots: { type: 'geojson', data: empty }, range: { type: 'geojson', data: empty }, routes: { type: 'geojson', data: empty }, ships: { type: 'geojson', data: empty }, lanes: { type: 'geojson', data: empty }, fleet: { type: 'geojson', data: empty },
       },
       layers: [
         { id: 'sea', type: 'background', maxzoom: 6, paint: { 'background-color': '#4fabcb' } },
@@ -78,6 +78,8 @@ const GameMap = (() => {
         { id: 'shops', type: 'symbol', source: 'shops', minzoom: 15.8, layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-size': ['interpolate', ['linear'], ['zoom'], 15.8, 0.5, 18, 0.72], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 16, ['literal', [0, -14]], 18, ['literal', [0, -70]], 20, ['literal', [0, -220]]], 'text-field': ['step', ['zoom'], '', 17.2, ['get', 'n']], 'text-font': FONT, 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true, 'text-max-width': 9 }, paint: { 'text-color': '#1d4f86', 'text-halo-color': '#fff', 'text-halo-width': 1.6 } },
         { id: 'firms', type: 'symbol', source: 'firms', layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 1, ['get', 's0'], 7, ['get', 's1'], 15, 1, 18, 0.75], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0, 0]], 17, ['literal', [0, -34]], 19, ['literal', [0, -130]], 20, ['literal', [0, -215]]], 'symbol-sort-key': ['get', 'k'], 'text-field': ['step', ['zoom'], '', 11, ['get', 'n']], 'text-font': FONT, 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true, 'text-max-width': 9 }, paint: { 'text-color': '#12324a', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
         { id: 'depots', type: 'symbol', source: 'depots', minzoom: 12.5, layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 12.5, 0.45, 16, 0.8], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0, 0]], 17, ['literal', [0, -40]], 19, ['literal', [0, -150]]], 'text-field': ['step', ['zoom'], '', 14.5, ['get', 'n']], 'text-font': FONT, 'text-size': 12.5, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true }, paint: { 'text-color': '#12324a', 'text-halo-color': '#fff', 'text-halo-width': 1.8 } },
+        { id: 'lanes', type: 'line', source: 'lanes', maxzoom: 14, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 1.4, 8, 3], 'line-dasharray': [0.5, 2.4], 'line-opacity': 0.75 } },
+        { id: 'fleet', type: 'symbol', source: 'fleet', maxzoom: 14.6, layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotate': ['get', 'r'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-size': ['interpolate', ['linear'], ['zoom'], 1, ['*', 0.75, ['get', 's']], 5, ['get', 's'], 12, ['*', 1.5, ['get', 's']]] } },
         { id: 'ships', type: 'symbol', source: 'ships', layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-size': ['get', 's'] } },
       ],
     };
@@ -88,6 +90,7 @@ const GameMap = (() => {
   function drawIcon(id) {
     const [kind, icon, color] = id.split('|'), S = 2, w = kind === 'dot' ? 26 : 42, h = kind === 'dot' ? 26 : 50;
     if (map.hasImage(id)) return;
+    if (kind === 'schiff' || kind === 'flugzeug') { const v = document.createElement('canvas'); v.width = v.height = 88; const g = v.getContext('2d', { willReadFrequently: true }); Fleet.icon(kind, color, g, 88); map.addImage(id, g.getImageData(0, 0, 88, 88), { pixelRatio: S }); return; }
     const cv = document.createElement('canvas'); cv.width = w * S; cv.height = h * S;
     const c = cv.getContext('2d', { willReadFrequently: true }); c.scale(S, S);
     const sale = kind === 'sale', fg = sale ? color : '#fff';
@@ -117,7 +120,7 @@ const GameMap = (() => {
     })));
     feed('models', fc(w.buildings.flatMap((b) => { const c = b.owner === E.NPC ? KIND.gewerbe : colors[b.owner]; return b.house ? [house(b.house, c)] : []; })));
     feed('depots', fc((w.depots || []).filter((d) => d.set).map((d) => ({ type: 'Feature', properties: { id: d.id, n: E.DEPOTS[d.n].name, icon: 'pin|warehouse|' + E.DEPOTS[d.n].color }, geometry: { type: 'Point', coordinates: d.pos } }))));
-    Cargo.setWorld(w, myId); Life.setWorld(w, myId); if (kindsOn) paintKinds();
+    lanes(); Cargo.setWorld(w, myId); Life.setWorld(w, myId); if (kindsOn) paintKinds();
   }
   /** Gibt Daten nur weiter, wenn sich etwas geändert hat. Jede Weitergabe kostet spürbar Rechenzeit. */
   const fed = {}; function feed(id, data) { const k = JSON.stringify(data); if (fed[id] === k) return false; fed[id] = k; map.getSource(id).setData(data); return true; }
@@ -148,13 +151,25 @@ const GameMap = (() => {
   /** Kleiner Text, der über einem Ort aufsteigt, zum Beispiel wenn Ware ankommt. */
   function pop(pos, text) { const el = document.createElement('div'), b = document.createElement('b'); el.className = 'pop'; b.textContent = text; el.append(b); const m = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(pos).addTo(map); setTimeout(() => m.remove(), 1800); }
   const reroute = () => { routes.at = 0; };
-  let hadShips = false;
+  let hadShips = false, sailed = 0;
+  /** Schiffe und Flugzeuge auf der Weltkarte: eigene Routen als Linie, alle Fahrzeuge mit der Spitze in Fahrtrichtung. */
+  function lanes() {
+    const f = []; for (const b of world.buildings) if (b.owner === me && b.route) f.push({ type: 'Feature', properties: { c: colors[me] || '#d93a26' }, geometry: { type: 'LineString', coordinates: Fleet.way(b).pts } }); feed('lanes', fc(f));
+  }
+  function sail() {
+    const T = performance.now(), z = map.getZoom(); if (!world || z > 14.6 || T - sailed < (z > 9 ? 1000 : 110)) return; sailed = T; const now = Date.now() + offset, k = 2 ** z * 3, f = [];
+    const add = (kind, owner, pos, r) => f.push({ type: 'Feature', properties: { icon: kind + '||' + (colors[owner] || NPC_COLOR), r: Math.round(r), s: owner === me ? 0.95 : 0.6 }, geometry: { type: 'Point', coordinates: pos.map((v) => Math.round(v * k) / k) } });
+    for (const b of world.buildings) if (b.fleet && b.route) for (const t0 of b.fleet) { const w = Fleet.where(b, t0, now); if (w.k !== 'laden') add(E.TYPES[b.type].line === 'see' ? 'schiff' : 'flugzeug', b.owner, w.pos, w.turn); }
+    for (const s of ships) if (s.t1 > now && flies(s)) { const t = Math.min(0.999, Math.max(0, (now - s.t0) / (s.t1 - s.t0))), a = arc(s.from, s.to, t), c = arc(s.from, s.to, Math.min(1, t + 0.01)), dx = ((c[0] - a[0] + 540) % 360) - 180; add('flugzeug', s.owner, a, Math.atan2(dx * Math.cos(a[1] * R), c[1] - a[1]) / R); }
+    feed('fleet', fc(f));
+  }
+  const flies = (s) => !s.road && (s.air || E.distKm(s.from, s.to) > 1200);
   function moveShips() {
-    routes();
+    routes(); sail();
     if (!ships.length && !hadShips) return;
     const now = Date.now() + offset, z = map.getZoom(); if (hadShips && z > 9 && now - moveShips.at < 1500) return; moveShips.at = now;   // nah dran sieht man sie kaum, kosten aber viel
     hadShips = ships.length > 0;
-    feed('ships', fc(ships.filter((s) => s.t1 > now && !(s.road && z > 16 && Life.on)).map((s) => ({ type: 'Feature', properties: { s: s.owner === me ? 1 : 0.7, icon: 'dot|' + (E.distKm(s.from, s.to) > 1200 ? 'plane' : 'truck') + '|' + (colors[s.owner] || NPC_COLOR) }, geometry: { type: 'Point', coordinates: ((s.road && Cargo.where(s.id)) || arc(s.from, s.to, Math.min(1, Math.max(0, (now - s.t0) / (s.t1 - s.t0))))).map((v) => Math.round(v * 2 ** z * 3) / (2 ** z * 3)) } }))));
+    feed('ships', fc(ships.filter((s) => s.t1 > now && !flies(s) && !(s.road && z > 16 && Life.on)).map((s) => ({ type: 'Feature', properties: { s: s.owner === me ? 1 : 0.7, icon: 'dot|truck|' + (colors[s.owner] || NPC_COLOR) }, geometry: { type: 'Point', coordinates: ((s.road && Cargo.where(s.id)) || arc(s.from, s.to, Math.min(1, Math.max(0, (now - s.t0) / (s.t1 - s.t0))))).map((v) => Math.round(v * 2 ** z * 3) / (2 ** z * 3)) } }))));
   }
 
   // ---------- Wohnhäuser, Firmen und öffentliche Gebäude ----------

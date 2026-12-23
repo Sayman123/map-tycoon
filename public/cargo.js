@@ -39,18 +39,20 @@ const Cargo = (() => {
   // ---------- Plätze für Großlager ----------
   const inside = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
   const LIKE = { industrial: -350, commercial: -200, retail: -100, railway: -100, residential: 60, park: 500, cemetery: 2000, pitch: 900, stadium: 1500, school: 700, hospital: 900, wood: 250, playground: 1500, military: 900 };
-  function findSpot(d, shop, taken) {
-    const list = around(shop, 1.2), here = Life.local(shop), want = E.DEPOTS[d.n].near * 1000; if (!list.some((t) => t.lines.length)) return null;
+  const HOME = { residential: -500, industrial: 400, commercial: 0, retail: 0, railway: 400 };
+  /** o: want = Entfernung in m, min, max, ks = Größen, W und H = halbe Maße, like = beliebte Gegenden */
+  function findSpot(o, shop, taken) {
+    const list = around(shop, 1.2), here = Life.local(shop), want = o.want, LIKES = Object.assign({}, LIKE, o.like); if (!list.some((t) => t.lines.length)) return null;
     const box = (ring) => { const r = ring.map((p) => Life.merc(p[0], p[1])); let a = 1e9, b = 1e9, c = -1e9, e = -1e9; for (const p of r) { a = Math.min(a, p[0]); b = Math.min(b, p[1]); c = Math.max(c, p[0]); e = Math.max(e, p[1]); } return { r, a, b, c, e }; };
-    const solid = list.flatMap((t) => t.houses.concat(t.water)).map(box), areas = list.flatMap((t) => t.areas.filter((x) => LIKE[x.c]).map((x) => Object.assign(box(x.ring), { v: LIKE[x.c] }))), lines = localLines(list.flatMap((t) => t.lines.filter((l) => l.cls !== 'path'))), onRoad = Traffic.strips(lines.concat(localLines(list.flatMap((t) => t.rails))), 1.2), C = [];
+    const solid = list.flatMap((t) => t.houses.concat(t.water)).map(box), areas = list.flatMap((t) => t.areas.filter((x) => LIKES[x.c]).map((x) => Object.assign(box(x.ring), { v: LIKES[x.c] }))), lines = localLines(list.flatMap((t) => t.lines.filter((l) => l.cls !== 'path'))), onRoad = Traffic.strips(lines.concat(localLines(list.flatMap((t) => t.rails))), 1.2), C = [];
     const hit = (p, l) => l.filter((q) => p[0] > q.a && p[0] < q.c && p[1] > q.b && p[1] < q.e && inside(p, q.r));
     for (const l of lines) {
       if (!/^(minor|tertiary|secondary|primary|service)$/.test(l.cls)) continue; if (l.cls === 'service') continue; const t = { pts: l.pts, cum: Traffic.measure(l.pts) }, len = t.cum[t.cum.length - 1]; if (len < 30) continue;
-      for (let s = 15; s < len - 14; s += 22) { const q = at(t, s), e = Math.hypot(q[0] - here[0], q[1] - here[1]); if (e < 110 || e > 1700) continue; for (const side of [1, -1]) C.push({ q, nx: q[3] * side, ny: -q[2] * side, half: Traffic.width(l) / 2, v: Math.abs(e - want) }); }
+      for (let s = 15; s < len - 14; s += 22) { const q = at(t, s), e = Math.hypot(q[0] - here[0], q[1] - here[1]); if (e < o.min || e > o.max) continue; for (const side of [1, -1]) C.push({ q, nx: q[3] * side, ny: -q[2] * side, half: Traffic.width(l) / 2, v: Math.abs(e - want) }); }
     }
     for (const c of C) { const p = [c.q[0] + c.nx * 25, c.q[1] + c.ny * 25]; for (const a of hit(p, areas)) c.v += a.v; } C.sort((a, b) => a.v - b.v);
-    for (const k of [1, 0.8, 0.62, 0.48]) for (const c of C) {
-      if (k < 1 && c.v > 900) break; const w = 29 * k, h = 21 * k, off = c.half + Traffic.WALKWAY + 0.6 + h, x = c.q[0] + c.nx * off, y = c.q[1] + c.ny * off; if (taken.some((p) => Math.hypot(p[0] - x, p[1] - y) < 45 * k + 45)) continue;
+    for (const k of o.ks) for (const c of C) {
+      if (k < 1 && c.v > 900) break; const w = o.W * k, h = o.H * k, off = c.half + Traffic.WALKWAY + 0.6 + h, x = c.q[0] + c.nx * off, y = c.q[1] + c.ny * off; if (taken.some((p) => Math.hypot(p[0] - x, p[1] - y) < (o.gap || 45 * k + 45))) continue;
       let ok = true; const pts = []; for (let i = -4; i <= 4 && ok; i++) for (let j = -3; j <= 3; j++) { const u = i / 4 * w, v = j / 3 * h, p = [x + c.q[2] * u + c.nx * v, y + c.q[3] * u + c.ny * v]; if (onRoad(p) || hit(p, solid).length) { ok = false; break; } pts.push(p); }
       if (!ok) continue; const inBox = (p) => { const a = p[0] - x, b = p[1] - y; return Math.abs(a * c.q[2] + b * c.q[3]) < w && Math.abs(a * c.nx + b * c.ny) < h; };
       if (solid.some((q) => q.a < x + 40 && q.c > x - 40 && q.b < y + 40 && q.e > y - 40 && q.r.some(inBox))) continue; const pos = Life.lngLat(x, y); if (pts.some((p) => !tiles.has(tileOf(Life.lngLat(p[0], p[1]))))) continue;
@@ -69,13 +71,20 @@ const Cargo = (() => {
     const go = (list) => { const r = list.map((p) => [(p[0] - m[0]) / k, (m[1] - p[1]) / k]), o = { a: 1e9, b: 1e9, c: -1e9, e: -1e9 }; for (const p of r) { o.a = Math.min(o.a, p[0]); o.b = Math.min(o.b, p[1]); o.c = Math.max(o.c, p[0]); o.e = Math.max(o.e, p[1]); } return [r, o]; };
     return { solid: plain.solid.map(([kind, r]) => { const [q, o] = go(r); return Object.assign(o, { kind, r: q }); }), lines: plain.lines.map(([kind, l, half]) => { const [q, o] = go(l.pts); return Object.assign(o, { kind, pts: q, half }); }) };
   }
-  let looking = false;
+  let looking = false, towns = [];
   async function settle() {
     if (looking || !world || !Life.anchor || !act) return; const mineB = world.buildings.filter((b) => b.owner === me && E.needsGoods(E.TYPES[b.type]) && tiles.has(tileOf(b.pos)));
     for (const b of mineB) for (const { d } of E.depotsNear(world.depots || [], b.pos)) {
       if (d.set || asked.has(d.id) || E.distKm(b.pos, [Life.anchor.c.lng, Life.anchor.c.lat]) > 3) continue; asked.add(d.id);
-      const taken = world.depots.filter((o) => o.set).concat(world.buildings).filter((o) => Math.abs(o.pos[1] - b.pos[1]) < 0.03).map((o) => Life.local(o.pos)), spot = findSpot(d, b.pos, taken);
+      const taken = world.depots.filter((o) => o.set).concat(world.buildings).filter((o) => Math.abs(o.pos[1] - b.pos[1]) < 0.03).map((o) => Life.local(o.pos)), spot = findSpot({ want: E.DEPOTS[d.n].near * 1000, min: 110, max: 1700, ks: [1, 0.8, 0.62, 0.48], W: 29, H: 21 }, b.pos, taken);
       if (spot) { looking = true; try { await act('depotSpot', { id: d.id, pos: spot.pos, yaw: spot.yaw, k: spot.k }); } finally { looking = false; } return; }
+    }
+    for (const t of towns) {                 // ein gut versorgter Bezirk bekommt neue Wohnhäuser
+      if (t.room < 1 || asked.has(t.k) || !tiles.has(tileOf(t.pos)) || E.distKm(t.pos, [Life.anchor.c.lng, Life.anchor.c.lat]) > 3) continue; asked.add(t.k);
+      const near = (o) => Math.abs(o.pos[1] - t.pos[1]) < 0.03 && Math.abs(o.pos[0] - t.pos[0]) < 0.06, all = world.buildings.filter((b) => !b.house), units = world.buildings.flatMap((b) => (b.units || []).map((u) => ({ pos: [u[1], u[2]] })).concat((b.poles || []).map((p) => ({ pos: p }))));
+      const big = all.concat((world.depots || []).filter((o) => o.set)).filter(near).flatMap((o) => { const [w, d] = o.type ? E.spaceOf(o.type, o.level) : [29, 21], p = Life.local(o.pos), l = [p]; for (let x = -w; x <= w; x += 24) for (let y = -d; y <= d; y += 24) l.push([p[0] + x, p[1] + y]); return l; });
+      const spot = findSpot({ want: 260, min: 45, max: 900, ks: [1], W: 14.5, H: 10.5, gap: 31, like: HOME }, t.pos, big.concat(units.concat(world.homes || []).filter(near).map((o) => Life.local(o.pos))));
+      if (spot) { looking = true; try { const r = await act('townSpot', { k: t.k, pos: spot.pos, yaw: spot.yaw + Math.PI }); if (r && r.ok) { asked.delete(t.k); if (GameMap.map.getZoom() > 14) GameMap.pop(spot.pos, 'Neues Wohnhaus'); } } finally { looking = false; } return; }
     }
   }
 
@@ -194,5 +203,5 @@ const Cargo = (() => {
 
   function setWorld(w, id) { world = w; me = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; logos[p.id] = p.logo; }); }
   function start(m) { map = m; let news = true; map.on('data', (e) => { if (e.sourceId === 'osm' && e.tile) news = true; }); map.on('moveend', () => { news = true; }); setInterval(() => { if (map.isMoving()) return; if (news && map.isSourceLoaded('osm')) { news = false; read(); } settle(); }, 700); }
-  return { ground, rival, roads, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
+  return { ground, rival, roads, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, set towns(l) { towns = l; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
 })();

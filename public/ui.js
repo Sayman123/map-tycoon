@@ -24,6 +24,7 @@
   const known = new Set();
   function toast(text, kind) {
     if (kind === 'rang' && booted && S) return;                 // dafür gibt es die große Feier
+    Sound.play({ geld: 'kasse', fehler: 'fehler', ziel: 'ziel', rivale: 'hinweis', ereignis: 'hinweis' }[kind] || 'klick', 0.8, 0.6);
     const d = document.createElement('div'); d.textContent = text; if (kind) d.className = kind;
     $('toasts').append(d); while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
     setTimeout(() => d.remove(), /ziel|rivale|ereignis/.test(kind) ? 8000 : 4500);
@@ -80,7 +81,7 @@
     if (v.world) { world = v.world; byId = new Map(world.buildings.map((b) => [b.id, b])); }
     for (const m of v.mine) { const b = byId.get(m.id); if (b) b.my = m; }
     Life.now = v.now; if (booted) { if (v.world) GameMap.setWorld(world, v.me.id); GameMap.setShips(v.shipments, v.now); }
-    E.setFronts(E.eventFronts(v.affairs.news, v.now)); if (booted) Cargo.rival(v.me.plan); if (first) enter(); else if (v.me.rank > rank) party(v.me.rank);
+    E.setFronts(E.eventFronts(v.affairs.news, v.now)); Cargo.towns = v.towns; if (booted) Cargo.rival(v.me.plan); if (first) enter(); else if (v.me.rank > rank) party(v.me.rank);
     render();
   }
   const locked = (k) => (E.allowed(S.me, k) ? '' : E.RANKS[E.rankFor(k)].name);
@@ -134,7 +135,7 @@
   const TABS = {
     Lebensmittel: ['shopping-basket', 'Eis, Snacks und Supermärkte.'], 'Geschäfte': ['store', 'Sneaker, Möbel und Baumaterial.'], Wohnen: ['house', 'Häuser kaufen und an Familien vermieten.'],
     Strom: ['zap', 'Such dir eine Anlage aus und stell sie selbst auf freie Felder. Der Strom fließt in deinen Speicher und wird verkauft.'], Wasser: ['droplets', 'Trinkwasser für Häuser, Läden und Fabriken.'], Rohstoffe: ['wheat', 'Auf dem Land ist der Boden billig. Achte auf das Klima.'],
-    Fabriken: ['factory', 'Machen aus Rohstoffen teure Waren. Brauchen Personal und Strom.'], Lager: ['warehouse', 'Platz für alle Waren.'],
+    Fabriken: ['factory', 'Machen aus Rohstoffen teure Waren. Brauchen Personal und Strom.'], Logistik: ['warehouse', 'Lager, Häfen und Flughäfen für den Handel mit der ganzen Welt.'],
   };
   const near = (a, b) => E.distKm(a, b) < 0.004;
   /** Was über ein Haus bekannt ist: gespeicherter Stand oder die Beschreibung aus den Spielregeln. */
@@ -162,6 +163,7 @@
     if (t.charge) return 'Lädt Autos mit Strom aus deinem Speicher oder aus dem Netz';
     if (t.sell) return 'Verkauft ' + Object.keys(t.sell).map((g) => GOODS[g].name).join(', ');
     if (t.out) return (t.in ? 'Braucht ' + list(t.in) + '. ' : '') + 'Liefert bis zu ' + list(t.out) + ' pro Minute';
+    if (t.line) return 'Schickt ' + E.LINES[t.line].many + ' in die ganze Welt, verdient an Fracht und verkauft deine Ware am Ziel';
     return '1.000 Plätze pro Ware';
   };
   const sel = (id, items, cur) => '<select id="' + id + '">' + items.map(([v, n]) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
@@ -245,7 +247,7 @@
     more() {
       return head('Mehr') + (game.solo ? '<h3>Allein spielen</h3><p>Dein Spielstand liegt in diesem Browser. Wenn du wiederkommst, werden bis zu 8 Stunden nachgerechnet.</p>' + (ui.sure ? '<div class="box"><p>Wirklich alles löschen? Das lässt sich nicht rückgängig machen.</p><div class="line"><button type="button" class="go" data-do="reset">Löschen</button><button type="button" data-do="unsure">Behalten</button></div></div>' : '<div class="wrap"><button type="button" data-do="sure">Neu anfangen</button></div>') :
         '<h3>Dein Spielcode</h3><p>Mit diesem Code spielst du auf einem anderen Gerät weiter. Gib ihn niemandem, er ist dein Passwort.</p><div class="line"><input id="myCode" readonly value="' + esc(game.code) + '" aria-label="Spielcode"><button type="button" data-do="copy">Kopieren</button></div><h3>Freunde einladen</h3><p>' + (invite.length ? 'Sie geben diese Adresse in der App unter „Einer Welt beitreten“ ein oder öffnen sie im Browser: <b style="user-select:all">' + invite.map(esc).join('</b> oder <b style="user-select:all">') + '</b>. Das geht im gleichen WLAN, solange Map-Tycoon bei dir offen ist.' : 'Schick ihnen die Adresse dieser Welt.') + '</p><div class="wrap"><button type="button" data-do="logout">Abmelden</button></div>') +
-        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Karte</h3>' + [['sky', 'Tag, Nacht und Wetter', Sky.on], ['life', 'Verkehr und Leute', Life.on], ['kinds', 'Hausfarben', GameMap.kindsOn], ['terrain', 'Berge in 3D', terrainOn]].map(([k, n, on]) => '<button type="button" class="toggle" role="switch" data-do="' + k + '" aria-checked="' + on + '"><span>' + n + '</span><i></i></button>').join('') + '<p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>' + speed();
+        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Ton</h3>' + [['tone', 'Geräusche', Sound.on], ['music', 'Musik', Sound.music]].map(([k, n, on]) => '<button type="button" class="toggle" role="switch" data-do="' + k + '" aria-checked="' + on + '"><span>' + n + '</span><i></i></button>').join('') + '<label class="loud" for="volume">' + icon('volume-2') + '<input id="volume" type="range" min="0" max="100" step="5" aria-label="Lautstärke" value="' + Math.round(Sound.volume * 100) + '"></label><h3>Karte</h3>' + [['sky', 'Tag, Nacht und Wetter', Sky.on], ['life', 'Verkehr und Leute', Life.on], ['kinds', 'Hausfarben', GameMap.kindsOn], ['terrain', 'Berge in 3D', terrainOn]].map(([k, n, on]) => '<button type="button" class="toggle" role="switch" data-do="' + k + '" aria-checked="' + on + '"><span>' + n + '</span><i></i></button>').join('') + '<p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>' + speed();
     },
   };
   let terrainOn = false, invite = [];
@@ -290,6 +292,7 @@
     h += '<div class="seg parts" role="tablist">' + parts.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === part) + '" aria-selected="' + (k === part) + '">' + n + '</button>').join('') + '</div>';
     if (part === 'jetzt') {
       for (const e of S.affairs.news) { const x = E.EVENTS[e.k], up = Object.keys(x.boost).filter((g) => t.sell && t.sell[g]); if (up.length && E.eventHere(e, b.pos)) h += '<p class="trip">' + icon(x.icon) + '<span><b>' + x.name + '</b><small>' + up.map((g) => GOODS[g].name + ' ×' + nf(x.boost[g], 1)).join(', ') + '</small></span></p>'; }
+      if (t.line) h += lineBox(b, f);
       if (needs) h += supplyBox(b, f);
       if (t.power === 'hub') h += hubBox(b, f);
       if (t.charge) h += chargeBox();
@@ -297,6 +300,7 @@
       if (t.rent) h += '<h3>Mieter</h3><p><b>' + Math.floor(m.tenants + 1e-6) + ' von ' + m.homes + '</b> Wohnungen sind vermietet. Jede Familie zahlt ' + eur(+E.rentOf(f).toFixed(2)) + ' pro Minute.</p>';
       if (!needs && !t.rent && !t.power && out) { const cap = E.capacity(f, out), have = m.stock[out] || 0; h += '<h3>' + GOODS[out].name + ' im Lager</h3>' + bar(have, cap) + '<p class="sub">' + nf(have) + ' von ' + nf(cap) + ' ' + GOODS[out].unit + '</p>'; }
       if (b.house) h += roofBox(b, f);
+      if (t.sell || t.rent || m.mode === 'haushalte') h += townBox(b);
       h += '<div class="wrap">' + (b.level < E.MAX_LEVEL ? '<button type="button" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>' + icon('arrow-up') + ' Auf Stufe ' + (b.level + 1) + ' ausbauen, ' + eur(up) + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
     } else if (part === 'ware') {
       if (t.sell || t.rent || t.charge || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
@@ -326,6 +330,30 @@
     h += '<h3>Womit?</h3><div class="choice two" role="group"><button type="button" data-do="hireTruck" data-v="1" aria-pressed="' + !useOwn + '"><b>LKW mieten</b><small>' + eur(E.quote(f, probe, cur, false, S.now).fee) + ' im Preis drin</small></button>' +
       (all ? '<button type="button" data-do="hireTruck" data-v="" aria-pressed="' + useOwn + '"' + (own ? '' : ' disabled') + '><b>Eigener LKW</b><small>' + (own ? eur(E.quote(f, probe, cur, true, S.now).fee) + ' Sprit, ' + S.me.trucks.filter((x) => x.until <= S.now).length + ' von ' + all + ' frei' : 'Alle ' + all + ' unterwegs') + '</small></button>' : '<button type="button" data-do="buyTruck"' + (S.me.cash < E.TRUCK.cost ? ' disabled' : '') + '><b>LKW kaufen, ' + eur(E.TRUCK.cost) + '</b><small>danach nur noch Sprit</small></button>') + '</div>';
     return h + '<label class="switch"><input type="checkbox" id="auto"' + (b.my.auto === 'alles' ? ' checked' : '') + '><span>Automatisch auffüllen, wenn es knapp wird</span></label></details>';
+  }
+
+  /** Hafen und Flughafen: Ziel wählen, Fahrzeuge verfolgen und sehen, was die Ladung gebracht hat. */
+  const PHASE = { laden: 'wird beladen', hin: 'unterwegs nach ', dort: 'wird entladen in ', heim: 'auf dem Heimweg aus ' };
+  function lineBox(b, f) {
+    const t = TYPES[b.type], L = E.LINES[t.line], r = b.route, load = (o) => Object.entries(o || {}).map(([g, q]) => nf(q) + ' ' + GOODS[g].name).join(', '); let h = '';
+    if (r) {
+      h += '<h3>Route nach ' + esc(r.name) + '<span class="num">' + nf(r.km) + ' km</span></h3>' + (b.fleet || []).map((t0, i) => { const [k, p] = E.routePhase(b, t0, S.now), c = load((b.my.load || [])[i]); return '<div class="trip">' + icon(L.icon) + '<span><b>' + L.name + (b.fleet.length > 1 ? ' ' + (i + 1) : '') + ' ' + PHASE[k] + (k === 'laden' ? '' : esc(r.name)) + '</b><small>' + (c && k !== 'heim' ? esc(c) : 'Fracht für Kunden') + '</small><i class="drive"><u style="width:' + (100 * (k === 'heim' ? 1 - p : k === 'dort' ? 1 : p)).toFixed(0) + '%"></u></i></span><button type="button" data-do="seeShip" data-i="' + i + '">Ansehen</button></div>'; }).join('') +
+        (b.my.last ? '<p class="sub" style="margin-top:9px">Zuletzt verkauft: ' + esc(load(b.my.last.load)) + ' für <b>' + eur(b.my.last.sum) + '</b>.</p>' : '') + (b.level < E.MAX_LEVEL ? '<p class="sub" style="margin-top:6px">Jede Stufe bringt ein ' + L.name + ' mehr.</p>' : '');
+    }
+    if (!r || ui.goals) {
+      if (!goals || goals.id !== b.id) goals = { id: b.id, list: [], all: E.targets(t.line).slice().sort((x, y) => E.distKm(y.pos, b.pos) - E.distKm(x.pos, b.pos)) };
+      const T = performance.now(); while (goals.all.length && performance.now() - T < 25) { const x = goals.all.pop(), p = E.routePlan(b, x.i); if (p) goals.list.push(p); }   // Seewege nach und nach, damit nichts hakt
+      if (goals.all.length) setTimeout(() => { if (ui.id === b.id) render(); }, 60);
+      h += '<h3>' + (r ? 'Neues Ziel' : 'Wohin soll es gehen?') + '</h3><p class="sub">Große, reiche und weit entfernte Städte zahlen am meisten.</p><div class="goals">' + goals.list.slice().sort((x, y) => y.fee - x.fee).map((p) => '<button type="button" data-do="route" data-i="' + p.to + '" aria-pressed="' + !!(r && r.to === p.to) + '"><b>' + esc(p.name) + '</b><span>' + eur(p.fee) + '/min</span><small>' + nf(p.km) + ' km, ' + time(p.ms) + '</small></button>').join('') + '</div>';
+    } else h += '<div class="wrap"><button type="button" data-do="goals">' + icon(L.icon) + ' Anderes Ziel wählen</button></div>';
+    const have = Object.values(b.my.stock).reduce((s, v) => s + v, 0);
+    return h + '<h3>Deine Ware mitschicken</h3><p>' + (have >= 1 ? nf(have) + ' Stück liegen bereit und fahren beim nächsten Mal mit. ' : '') + 'Je Fahrt passen ' + nf(L.hold) + ' Stück an Bord. Am Ziel wird alles sofort verkauft, in reichen Städten zu hohen Preisen.</p><label class="switch"><input type="checkbox" id="collect"' + (b.my.collect !== false ? ' checked' : '') + '><span>Überschuss aus deinen Fabriken im Umkreis von 80 km abholen</span></label><p class="sub" style="margin-top:10px">' + (t.line === 'see' ? 'Weite Bestellungen in der Nähe deines Hafens kosten weniger Fracht.' : 'Weite Bestellungen in der Nähe deines Flughafens kommen viel schneller an.') + '</p>';
+  }
+  let goals = null;
+  /** Wie sich der Bezirk rund um einen Laden entwickelt und was den Leuten fehlt. */
+  function townBox(b) {
+    const t = S.towns.find((x) => x.k === E.townKey(b.pos)); if (!t) return ''; const need = Object.entries(E.NEEDS).sort((p, q) => q[1] - p[1]).filter(([g]) => !t.have.includes(g)).slice(0, 3);
+    return '<h3>Bezirk' + (t.city ? ' in ' + esc(t.city) : '') + '<span class="num">+' + nf(t.g * 100) + ' % Einwohner</span></h3><div class="meter"><i style="width:' + (t.g / 0.9 * 100).toFixed(1) + '%"></i></div><p class="sub">' + (t.g > t.want + 0.01 ? 'Leute ziehen weg, weil etwas fehlt. ' : t.g < t.want - 0.01 ? 'Wächst gerade. Mehr Einwohner sind mehr Kunden. ' : '') + (need.length ? 'Den Leuten fehlt noch: ' : 'Hier gibt es alles.') + '</p>' + (need.length ? '<span class="flow">' + need.map(([g]) => '<em>' + icon(GOODS[g].icon) + GOODS[g].name + '</em>').join('') + '</span>' : '');
   }
 
   function staffBox(b, f) {
@@ -401,7 +429,7 @@
       const b = byId.get(p.id), line = E.mastLine(full(b), pos), r = Plan.check(world, 'mast', line.list); if (line.km > E.MAST.far) { r.ok = false; r.why = 'Das ist zu weit auf einmal, höchstens 1,5 km.'; } else if (line.km < 0.015) { r.ok = false; r.why = 'Zu nah am letzten Mast.'; }
       r.cost = line.cost; Plan.show(r, Plan.dots(line.from, pos)); return r;
     }
-    const b = p.mode === 'move' && byId.get(p.id), r = Plan.check(world, p.type, [pos], b ? { skip: p.id, level: b.level } : {}); Plan.show(r); return r;
+    const b = p.mode === 'move' && byId.get(p.id), rule = (q) => { try { E.checkSite(p.type, q); return ''; } catch (e) { return e.message; } }, r = Plan.check(world, p.type, [pos], b ? { skip: p.id, level: b.level, rule } : { rule }); Plan.show(r); return r;
   }
   function tip(point, text, kind) { const t = $('tip'); t.hidden = !text; if (!text) return; t.textContent = text; t.className = kind; t.style.transform = 'translate(' + Math.min(point.x + 18, innerWidth - t.offsetWidth - 10) + 'px,' + Math.max(8, point.y - 40) + 'px)'; }
   /** Was man mit diesem echten Haus tun kann: [Farbe, Text, Art]. */
@@ -420,7 +448,7 @@
   async function putMast(pos) { const r = await act('mast', { id: placing.id, pos }); if (r.ok) { toast(r.n + (r.n === 1 ? ' Mast' : ' Masten') + ' gebaut, ' + eur(r.cost), 'geld'); if (placing) GameMap.reach(byId.get(placing.id)); render(); follow(); } }
   async function putUnits(list) { const r = await act('unit', { id: placing.id, k: placing.k, list }); if (r.ok) { render(); follow(); } }
   function setSpot(pos, house) {
-    if (GameMap.map.getZoom() < Plan.NEAR) { if (!E.siteInfo(pos).land) return toast('Hier ist Wasser. Such dir einen Platz an Land.', 'fehler'); return GameMap.fly(pos, 17, 45); }
+    if (GameMap.map.getZoom() < Plan.NEAR) { if (!E.siteInfo(pos).land) return toast('Hier ist Wasser. Such dir einen Platz an Land.', 'fehler'); return GameMap.fly(pos, placing.type === 'flughafen' ? 15.8 : placing.type === 'hafen' ? 16.4 : 17, 45); }
     if (!solid()) { if (!house) return toast('Dafür brauchst du ein echtes Haus. Tippe eins an.', 'fehler'); return openHouse(house, placing.type); }
     const r = preview(pos); if (!r.ok && (HOVER || placing.mode === 'unit' || placing.mode === 'mast')) { placing.pos = placing.site = null; render(); return toast(r.why, 'fehler'); }
     if (placing.mode === 'unit') return putUnits(r.items.map((x) => x.pos)); if (placing.mode === 'mast') return putMast(pos);
@@ -524,12 +552,16 @@
   }
   /** Feier beim Aufstieg. */
   function party(n) {
-    const r = E.RANKS[n]; $('party').hidden = false;
+    Sound.play('rang'); const r = E.RANKS[n]; $('party').hidden = false;
     $('party').innerHTML = '<div><span class="medal">' + icon('award') + '</span><small>Du bist aufgestiegen</small><h2>' + r.name + '</h2><p>Bonus: <b>' + eur(r.reward) + '</b></p>' + (r.open.length ? '<h3>Neu für dich</h3><div class="things">' + Konzern.things(r) + '</div>' : r.text ? '<p>' + r.text + '</p>' : '') + '<button type="button" class="go wide" data-do="partyOff">Weiter</button></div>'; $('party').querySelector('button').focus({ preventScroll: true });
   }
 
   // ---------- Klicks ----------
+  const wide = (type) => ({ flughafen: 16.1, hafen: 17 })[type];
   const DO = Object.assign({
+    goals: () => { ui.goals = true; render(); }, async route(d) { const r = await act('route', { id: ui.id, to: +d.i }); if (r.ok) { ui.goals = false; toast('Die Route steht. Es geht los.', 'ziel'); render(); } },
+    seeShip(d) { const b = byId.get(ui.id), w = Fleet.where(b, b.fleet[+d.i], S.now); GameMap.fly(w.k === 'laden' ? b.pos : w.pos, w.k === 'laden' ? wide(b.type) : 5, w.k === 'laden' ? 55 : 0); },
+    tone: () => { Sound.on = !Sound.on; store.set('ton', Sound.on ? '' : 'aus'); render(); }, music: () => { Sound.music = !Sound.music; store.set('musik', Sound.music ? '' : 'aus'); render(); },
     open: (d) => (ui.view === d.v ? close() || render() : open(d.v)), close: () => { close(); render(); }, stop: () => { stopPlacing(); render(); if (S.me.starter) startPlacing('eiswagen', 'start'); },
     pick: (d) => startPlacing(d.t, 'build'), starter: (d) => { placing.type = d.t; if (placing.pos) setSpot(placing.pos); render(); },
     async houseType(d) { const h = ui.house, r = await act('build', { type: d.t, pos: h.pos, house: h.house }); if (!r.ok) return; GameMap.ghost(null); open('firm', { id: r.id }); GameMap.fly(h.pos, 18, 58, Life.facing(h)); const own = byId.get(r.id); toast(TYPES[d.t].staff && !(own && own.my && (own.my.staff || []).length) ? 'Das Haus gehört dir. Stell jetzt Personal ein.' : 'Das Haus gehört dir.', 'ziel'); },
@@ -546,12 +578,12 @@
     roof: () => act('roof', { id: ui.id }, 'Das Solardach ist fertig.'), sky: () => { Sky.on = !Sky.on; store.set('himmel', Sky.on ? '' : 'aus'); render(); },
     kinds: () => { GameMap.kinds(!GameMap.kindsOn); legend(); render(); },
     life: () => { Life.on = !Life.on; render(); },
-    goto: (d) => { const b = byId.get(d.id); open('firm', { id: d.id }); GameMap.fly(b.pos, b.house ? 17.8 : 17.4, 55, b.house && Life.facing({ pos: b.pos, ring: b.house.ring }) || undefined); },
+    goto: (d) => { const b = byId.get(d.id); open('firm', { id: d.id }); GameMap.fly(b.pos, b.house ? 17.8 : wide(b.type) || 17.4, 55, b.house && Life.facing({ pos: b.pos, ring: b.house.ring }) || undefined); },
     async confirm() {
       const p = placing, cmd = p.mode, args = p.mode === 'move' ? { id: p.id, pos: p.pos } : { type: p.type, pos: p.pos };
       const r = await act(cmd, args); if (!r.ok) return;
       if (p.then) { placeUnits(byId.get(r.id), p.then); return toast('Der Speicher steht. Jetzt kommen die ' + E.UNITS[p.then].many + '.', 'ziel'); }
-      open('firm', { id: r.id || p.id }); GameMap.fly(p.pos, Math.max(17.6, GameMap.map.getZoom()));
+      open('firm', { id: r.id || p.id }); GameMap.fly(p.pos, wide(p.type) || Math.max(17.6, GameMap.map.getZoom())); if (cmd !== 'move') Sound.play('bau');
       if (cmd === 'start') toast('Dein Geschäft läuft. Es verkauft und bestellt von allein.', 'ziel');
     },
     row: (d) => { ui.row = ui.row === d.g ? null : d.g; const y = $('panel').scrollTop; render(); $('panel').scrollTop = y; },
@@ -578,9 +610,9 @@
     copy: () => { $('myCode').select(); if (navigator.clipboard) navigator.clipboard.writeText(game.code).then(() => toast('Kopiert.'), () => {}); else { document.execCommand('copy'); toast('Kopiert.'); } },
     reset: () => game.reset(), async menu() { if (game.flush) await game.flush(); desktop.menu(); }, logout: () => game.logout(), terrain: () => { terrainOn = !terrainOn; GameMap.terrain(terrainOn); render(); },
   }, Konzern.DO);
-  document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b && S) DO[b.dataset.do](b.dataset); });
-  document.addEventListener('input', (e) => { if (e.target.id === 'price') $('priceOut').textContent = e.target.value; });
-  document.addEventListener('change', (e) => { if (e.target.id === 'auto') act('settings', { id: ui.id, auto: e.target.checked ? 'alles' : 'aus' }); if (e.target.id === 'price') act('settings', { id: ui.id, price: e.target.value / 100 }); if (e.target.id === 'adAt') { ui.adAt = e.target.value; render(); } if (e.target.id === 'mGood') { ui.good = e.target.value; render(); } });
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b && S) { Sound.play('klick', 1, 0.05); DO[b.dataset.do](b.dataset); } });
+  document.addEventListener('input', (e) => { if (e.target.id === 'price') $('priceOut').textContent = e.target.value; if (e.target.id === 'volume') { Sound.volume = e.target.value / 100; store.set('laut', e.target.value); } });
+  document.addEventListener('change', (e) => { if (e.target.id === 'collect') act('collect', { id: ui.id, on: e.target.checked }); if (e.target.id === 'auto') act('settings', { id: ui.id, auto: e.target.checked ? 'alles' : 'aus' }); if (e.target.id === 'price') act('settings', { id: ui.id, price: e.target.value / 100 }); if (e.target.id === 'adAt') { ui.adAt = e.target.value; render(); } if (e.target.id === 'mGood') { ui.good = e.target.value; render(); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S) { if (placing && placing.mode !== 'start') stopPlacing(); else close(); render(); } if (e.key === 'Enter' && e.target.id === 'say') DO.say(); });
   $('goal').addEventListener('click', () => open($('goal').dataset.v)); $('firmBtn').addEventListener('click', () => open('concern'));
 
@@ -630,7 +662,9 @@
     game = server ? online() : solo();
     $('codeBox').hidden = !server;
     $('hint').textContent = server ? 'Mehrspieler-Welt: Alle hier spielen auf derselben Karte.' : desktop ? '' : 'Du spielst allein in diesem Browser. Für Mehrspieler die Datei „Mehrspieler starten“ öffnen.';
-    Life.crowd = (pos) => (S ? S.affairs.news : []).reduce((n, e) => n * (E.EVENTS[e.k].crowd && E.eventHere(e, pos) ? E.EVENTS[e.k].crowd : 1), 1);
+    Life.crowd = (pos) => { if (!S) return 1; const t = S.towns.find((x) => x.k === E.townKey(pos)); return S.affairs.news.reduce((n, e) => n * (E.EVENTS[e.k].crowd && E.eventHere(e, pos) ? E.EVENTS[e.k].crowd : 1), 1 + (t ? t.g : 0)); };
+    Life.onSale = () => Sound.play('kasse', 0.4, 2.5); Sound.on = store.get('ton') !== 'aus'; Sound.music = store.get('musik') !== 'aus'; if (store.get('laut')) Sound.volume = store.get('laut') / 100;
+    Sound.scene = () => { if (!booted || !S) return { near: 0 }; const z = GameMap.map.getZoom(), c = GameMap.map.getCenter().toArray(), w = E.weather(c, S.now), n = Life.stats.cars; return { near: Math.max(0, Math.min(1, (z - 14.3) / 2.5)), busy: Math.min(1, 0.25 + n / 90), day: E.sunHeight(c, S.now) > 0, rain: w.kind === 'regen' ? 0.7 : w.kind === 'sturm' ? 1 : 0, port: world.buildings.some((b) => b.type === 'hafen' && Math.abs(b.pos[1] - c[1]) < 0.012 && Math.abs(b.pos[0] - c[0]) < 0.02) }; };
     Cargo.act = (c, a) => game.cmd ? game.cmd(c, a) : act(c, a);
     await GameMap.init({ onPick, onHover, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
     booted = true; Sky.on = store.get('himmel') !== 'aus'; GameMap.idle(true); GameMap.map.on('zoomend', legend);

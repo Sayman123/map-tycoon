@@ -22,9 +22,10 @@ const Plan = (() => {
 
   /** Prüft Gebäude vom selben Typ an mehreren Orten. rule(ort, frühere) nennt einen Grund aus den Spielregeln. */
   function check(world, type, spots, o) {
-    const [w, d] = E.spaceOf(type, o && o.level), nx = Math.max(1, Math.round(2 * w / CELL)), ny = Math.max(1, Math.round(2 * d / CELL)), cw = w / nx, cd = d / ny, items = []; let text = '';
+    const [w, d] = E.spaceOf(type, o && o.level), cell = w > 40 ? CELL * 2.2 : CELL, nx = Math.max(1, Math.round(2 * w / cell)), ny = Math.max(1, Math.round(2 * d / cell)), cw = w / nx, cd = d / ny, items = []; let text = '';
     for (const pos of spots) {
-      const G = Cargo.ground(pos, Math.max(w, d) + 8), plots = E.plots(world, pos, Math.max(w, d) + 2, o && o.skip), cells = []; let bad = (o && o.rule && o.rule(pos, items)) || (E.siteInfo(pos).land ? '' : TEXT.wasser); const all = !!bad;
+      const G = Cargo.ground(pos, Math.max(w, d) + 8), plots = E.plots(world, pos, Math.max(w, d) + 2, o && o.skip), cells = []; if (type === 'hafen') G.solid = G.solid.filter((s) => s.kind !== 'wasser');   // ein Hafen darf ins Wasser ragen
+      let bad = (o && o.rule && o.rule(pos, items)) || (E.siteInfo(pos).land ? '' : TEXT.wasser); const all = !!bad;
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const x = (2 * i + 1) * cw - w, y = (2 * j + 1) * cd - d, k = why(G, plots, x, y, cw, cd); if (k && !bad) bad = TEXT[k]; cells.push([x, y, cw, cd, !k && !all]); }
       if (!bad) bad = E.taken(world, type, pos, o && o.skip, o && o.level);        // etwas Abstand zu Nachbarn
       items.push({ pos, ok: !bad, cells }); text = text || bad;
