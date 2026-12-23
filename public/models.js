@@ -288,7 +288,7 @@ const Models = (() => {
     const id = k + paint; if (pictures[id]) return pictures[id];
     const m = (UNITS[k] || (typeof Buildings !== 'undefined' && Buildings.LIST[k]) || { lkw: lorry, depot, eiswagen: iceTruck, roof1: () => roofPanel('#24508f', '#8fb0d8'), roof2: () => roofPanel('#141c33', '#4c5b86'), brunnen: well, mast }[k] || storage)(), v = m.v, S = 432, cv = document.createElement('canvas'), g = cv.getContext('2d'), a = -0.55, sa = Math.sin(a), ca = Math.cos(a), up = 0.42, su = Math.sin(up), cu = Math.cos(up), T = hex(paint), faces = [];
     const cam = (x, y, z) => { const r = x * ca - y * sa, d = x * sa + y * ca; return [r, -(z * cu + d * su), d * cu - z * su]; };
-    const low = m.pivot ? m.pivot * 0.42 : -1; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    const low = m.pivot && !m.whole ? m.pivot * 0.42 : -1; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     for (let i = 0; i < v.length; i += 30) {
       const P = [0, 10, 20].map((o) => cam(v[i + o], v[i + o + 1], v[i + o + 2])), n = [v[i + 3], v[i + 4], v[i + 5]], c = v[i + 6] === -4 ? [0.56, 0.78, 0.87] : v[i + 6] < 0 ? T : [v[i + 6], v[i + 7], v[i + 8]];
       const l = 0.6 + 0.14 * n[2] + 0.36 * Math.max(0, -0.42 * n[0] - 0.6 * n[1] + 0.68 * n[2]); faces.push([P, c.map((q) => Math.min(255, q * l * 255))]);

@@ -13,7 +13,7 @@ const run = (w, min) => { for (let i = 0; i < min * 60; i++) E.tick(w, w.now + 1
 const box = (x, y, d = 0.00012, height = 9) => ({ height, ring: [[x - d, y - d], [x + d, y - d], [x + d, y + d], [x - d, y + d], [x - d, y - d]] });
 /** Sucht in der Nähe ein Haus der gewünschten Art. */
 const findKind = (at, kind, d, now = T0) => { for (let i = 1; i < 400; i++) { const pos = [at[0] + i * 0.0007, at[1]], house = box(...pos, d), fp = E.footprint(house, pos); if (E.describeHouse(fp, pos, now).kind === kind) return { pos, house }; } throw new Error('kein Haus'); };
-const needsHouse = (type) => (E.TYPES[type].sell && !E.TYPES[type].mobile) || E.TYPES[type].rent;
+const needsHouse = (type) => E.needsHouse(E.TYPES[type]);
 
 test('Standorte: Land, Stadt und Kundschaft', () => {
   const b = E.siteInfo(BERLIN), o = E.siteInfo([-30, 40]), v = E.siteInfo([12.2, 53.3]);
@@ -28,8 +28,8 @@ test('Eiswagen verdient von allein und bestellt nach', () => {
 test('Alle Firmen: Einnahmen und Amortisation bleiben im Rahmen', () => {
   for (const type of Object.keys(E.TYPES)) {
     if (type === 'lager' || type === 'zentrale' || E.TYPES[type].line) continue;
-    const w = fresh(), p = player(w, 'Test'); w.players[p].starter = false; w.players[p].cash = 1e6; w.players[p].goal = 99;
-    const pos = /kautschuk|baumwoll/.test(type) ? [101.7, 3.2] : /hof|forst|mine|park|fabrik|werk|weberei|speicher|brunnen/.test(type) ? [12.2, 53.3] : BERLIN;
+    const w = fresh(), p = player(w, 'Test'); w.players[p].starter = false; w.players[p].cash = 1e7; w.players[p].goal = 99;
+    const pos = /kautschuk|baumwoll/.test(type) ? [101.7, 3.2] : type !== 'freizeitpark' && /hof|forst|mine|park|fabrik|werk|weberei|speicher|brunnen/.test(type) ? [12.2, 53.3] : BERLIN;
     const { id } = ok(E.command(w, p, 'build', needsHouse(type) ? { type, ...findKind(pos, 'leer') } : { type, pos }));
     if (type === 'stromspeicher') ok(E.command(w, p, 'unit', { id, k: 'solar', list: Array.from({ length: 10 }, (_, i) => [12.201 + i * 0.00014, 53.3]) }));
     if (E.TYPES[type].staff) ok(E.command(w, p, 'hire', { id, who: 'all' }));
@@ -278,4 +278,12 @@ test('Zentrale und Forschung', () => {
   run(w, 1); const s0 = w.buildings[z].stage; assert.ok(s0 > 2); P.cash = 3e7; run(w, 1); assert.ok(w.buildings[z].stage > s0); assert.ok(w.buildings[z].stage <= 12);
   no(E.command(w, p, 'research', { k: 'constructor' }), /kennt niemand/); ok(E.command(w, p, 'research', { k: 'regal' })); no(E.command(w, p, 'research', { k: 'kasse' }), /beschäftigt/); const l = ok(E.command(w, p, 'build', { type: 'lager', pos: [13.3, 52.6] })).id, cap = E.capacity(w.buildings[l], 'holz'); run(w, 4); assert.equal(P.know.regal, 1); assert.ok(E.capacity(w.buildings[l], 'holz') > cap * 1.1);
   ok(E.command(w, p, 'research', { k: 'p_sneaker', name: '  Blitz <b>  ' })); no(E.command(w, p, 'product', { good: 'sneaker', name: 'x' }), /noch nicht/); run(w, 7); assert.equal(P.products.sneaker, 'Blitz <b>'); assert.ok(E.crew.premium(P, 'sneaker') > 1.1); ok(E.command(w, p, 'product', { good: 'sneaker', name: 'Turbo' })); assert.equal(P.products.sneaker, 'Turbo');
+});
+test('Freizeit und Wahrzeichen: Gäste, Verbrauch, nur einmal auf der Welt, Touristen helfen den Nachbarn', () => {
+  const w = fresh(), a = player(w, 'Anna'), b = player(w, 'Ben'); for (const p of [a, b]) Object.assign(w.players[p], { starter: false, cash: 1e8, goal: 99 });
+  const r = ok(E.command(w, a, 'build', { type: 'restaurant', pos: BERLIN })).id, R = w.buildings[r]; ok(E.command(w, a, 'hire', { id: r, who: 'all' })); run(w, 1); assert.equal(R.crowd, 0); assert.match(R.why, /fehlt/);
+  for (const g of ['lebensmittel', 'wasser']) R.stock[g] = E.capacity(R, g); const had = R.stock.lebensmittel; run(w, 1); assert.ok(R.crowd > 5 && R.stock.lebensmittel < had);
+  const before = E.leisure.tour(w, R); ok(E.command(w, b, 'build', { type: 'riesenrad', pos: [BERLIN[0] + 0.01, BERLIN[1]] })); assert.equal(before, 1); assert.equal(E.leisure.tour(w, R), 1.25); assert.ok(w.players[b].fame > 5);
+  no(E.command(w, a, 'build', { type: 'riesenrad', pos: MUC }), /nur einmal/);
+  const s = ok(E.command(w, a, 'build', { type: 'stadion', pos: [BERLIN[0], BERLIN[1] + 0.01] })).id; let sum = 0; for (let i = 0; i < 300; i++) sum += E.leisure.rhythm(w.buildings[s], w.now + i * 1000).f; assert.ok(Math.abs(sum / 300 - 1) < 0.02);
 });

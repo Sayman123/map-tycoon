@@ -164,7 +164,7 @@ const Life = (() => {
       if (b.type === 'eiswagen') { put(statics, 'eiswagen').add(p[0], p[1], z, Math.PI / 2, 1.25 * big, 0, c); shops.push(Object.assign(base, { door: [p[0], p[1] - 2.9 * big], open: true, out: [0, -1] })); if (logos[b.owner]) post(p[0] + 4 * big, p[1] - 2 * big, z, c, logos[b.owner], 1); }
       else {
         if (!b.house && has(b.type)) { put(statics, Tower.model(b)).add(p[0], p[1], z, 0, big, 0, c); if (logos[b.owner]) { const [hw, hd] = E.spaceOf(b.type, b.level); const k = hw > 20 ? 2 : hw > 8 ? 1.4 : 1; post(p[0] - hw + 1.2 * k, p[1] - hd + k, z, c, logos[b.owner], k); } }
-        if (t.sell && b.owner !== E.NPC) shops.push(Object.assign(base, t.mobile ? { door: [p[0], p[1] - 3.4 * big], open: true, out: [0, -1] } : { door: null, open: false, at: p }));
+        if ((t.sell || t.guests) && b.owner !== E.NPC) shops.push(Object.assign(base, t.mobile || !b.house && !E.needsHouse(t) ? { door: [p[0], p[1] - (t.mobile ? 3.4 : E.SPACE[b.type][1] * 0.9) * big], open: true, out: [0, -1] } : { door: null, open: false, at: p }));
       }
       if (b.roof && b.house) for (const q of roofSpots(b)) put(statics, 'roof' + b.roof).add(q[0], q[1], z + b.house.height + 0.8, q[2], 1, 0, c);
       for (const u of b.units || []) { const q = local([u[1], u[2]]), zz = lift([u[1], u[2]]); put(statics, u[0]).add(q[0], q[1], zz, E.UNITS[u[0]].kind === 'solar' && b.pos[1] < 0 ? Math.PI : 0, 1, u[1] * 5e4 % 6, c); }

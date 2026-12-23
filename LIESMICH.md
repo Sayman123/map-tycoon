@@ -26,6 +26,7 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 - `public/fleet.js`: Modelle für Hafen, Schiff, Flughafen und Flugzeug, Starts und Landungen, Fahrzeuge auf der Weltkarte
 - `public/sound.js`: Geräusche und Musik, alles im Browser erzeugt, ohne Tondateien
 - `public/people.js`: Talente, Erfahrung, Filialleiter, Firmenzentrale und Forschung. `public/tower.js`: Modelle der Zentrale. `public/faces.js`: gezeichnete Gesichter
+- `public/leisure.js`: Freizeitbetriebe und Wahrzeichen (Gäste, Spieltage, Touristen). `public/venues.js`: ihre Modelle
 
 ## Quellen
 Straßen und Gebäude: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles, Daten von OpenStreetMap. Länder und Städte: Natural Earth (gemeinfrei). Kartenprogramm: MapLibre GL JS. Symbole: Lucide. Schrift: Rubik.

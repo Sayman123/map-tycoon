@@ -21,7 +21,7 @@
     /** Erfahrungsstufe 0 bis 4 und der Weg zur nächsten. */
     function grade(x) { const xp = x.xp || 0; let n = 0; while (n < 4 && xp >= LEVELS[n + 1]) n++; return { n, title: TITLES[n], part: n === 4 ? 1 : (xp - LEVELS[n]) / (LEVELS[n + 1] - LEVELS[n]) }; }
     /** Was jemand in dieser Firma wirklich leistet. */
-    function skill(b, x) { const t = TALENTS[talent(x)], here = !t.at || (t.at === 'laden' ? !!TYPES[b.type].sell : !!TYPES[b.type].in); return x.skill + grade(x).n * 0.05 + (here && t.skill || 0); }
+    function skill(b, x) { const t = TALENTS[talent(x)], here = !t.at || (t.at === 'laden' ? !!(TYPES[b.type].sell || TYPES[b.type].guests) : !!TYPES[b.type].in); return x.skill + grade(x).n * 0.05 + (here && t.skill || 0); }
     function team(b) { let s = 0, cheer = 0; for (const x of b.staff || []) { s += skill(b, x); cheer += TALENTS[talent(x)].team || 0; } return s * (1 + Math.min(0.12, cheer)); }
     const wage = (x) => x.wage * (TALENTS[talent(x)].wage || 1);
 

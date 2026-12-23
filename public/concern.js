@@ -10,14 +10,14 @@
     // worth = Vermögen, firms = eigene Firmen, dazu weitere Bedingungen. open = was dieser Rang freischaltet
     const RANKS = [
       { name: 'Straßenverkäufer', worth: 0, firms: 0, open: ['eiswagen', 'materialstand', 'brunnen'] },
-      { name: 'Kleinunternehmer', worth: 4000, firms: 2, reward: 300, open: ['kiosk', 'stromspeicher', 'solar', 'wind1', 'mietshaus', 'bauernhof', 'milchhof'] },
-      { name: 'Ladenbesitzer', worth: 10000, firms: 3, reward: 800, open: ['sneakerladen', 'baumarkt', 'eisfabrik', 'wasserwerk', 'forst', 'lager', 'solar2', 'zentrale'] },
-      { name: 'Geschäftsführer', worth: 35000, firms: 5, reward: 2500, open: ['supermarkt', 'moebelhaus', 'lebensmittelfabrik', 'weberei', 'mine', 'baumwollfeld', 'kautschukplantage', 'ladepark', 'wind'] },
-      { name: 'Fabrikant', worth: 120000, firms: 8, factories: 1, reward: 8000, open: ['stahlwerk', 'sneakerfabrik', 'moebelfabrik', 'solar3', 'wind3', 'hafen'] },
-      { name: 'Großunternehmer', worth: 400000, firms: 12, fame: 30, reward: 25000, open: ['flughafen'], text: 'Du kannst ganze Rivalen übernehmen.' },
-      { name: 'Konzernchef', worth: 1.5e6, firms: 16, lands: 3, reward: 90000, open: [], text: 'Fernsehwerbung für deine Marke auf der ganzen Welt.' },
-      { name: 'Marktführer', worth: 6e6, firms: 22, lands: 5, reward: 300000, open: [], text: 'Niemand in deinem Land kommt an dir vorbei.' },
-      { name: 'Weltkonzern', worth: 2e7, firms: 30, lands: 8, bought: 1, reward: 1e6, open: [], text: 'Mehr geht nicht. Oder doch?' },
+      { name: 'Kleinunternehmer', worth: 4000, firms: 2, reward: 300, open: ['kiosk', 'stromspeicher', 'solar', 'wind1', 'mietshaus', 'bauernhof', 'milchhof', 'tankstelle'] },
+      { name: 'Ladenbesitzer', worth: 10000, firms: 3, reward: 800, open: ['sneakerladen', 'baumarkt', 'eisfabrik', 'wasserwerk', 'forst', 'lager', 'solar2', 'zentrale', 'restaurant'] },
+      { name: 'Geschäftsführer', worth: 35000, firms: 5, reward: 2500, open: ['supermarkt', 'moebelhaus', 'lebensmittelfabrik', 'weberei', 'mine', 'baumwollfeld', 'kautschukplantage', 'ladepark', 'wind', 'kino', 'hotel'] },
+      { name: 'Fabrikant', worth: 120000, firms: 8, factories: 1, reward: 8000, open: ['stahlwerk', 'sneakerfabrik', 'moebelfabrik', 'solar3', 'wind3', 'hafen', 'autohaus', 'autofabrik', 'riesenrad'] },
+      { name: 'Großunternehmer', worth: 400000, firms: 12, fame: 30, reward: 25000, open: ['flughafen', 'freizeitpark', 'opernhaus'], text: 'Du kannst ganze Rivalen übernehmen.' },
+      { name: 'Konzernchef', worth: 1.5e6, firms: 16, lands: 3, reward: 90000, open: ['stadion', 'statue'], text: 'Fernsehwerbung für deine Marke auf der ganzen Welt.' },
+      { name: 'Marktführer', worth: 6e6, firms: 22, lands: 5, reward: 300000, open: ['himmelsturm'], text: 'Niemand in deinem Land kommt an dir vorbei.' },
+      { name: 'Weltkonzern', worth: 2e7, firms: 30, lands: 8, bought: 1, reward: 1e6, open: ['glaspyramide'], text: 'Mehr geht nicht. Oder doch?' },
     ];
     const FROM = {}; RANKS.forEach((r, i) => r.open.forEach((k) => { FROM[k] = i; }));
     /** Ab welchem Rang es dieses Gebäude oder diese Anlage gibt. */

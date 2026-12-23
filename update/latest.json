@@ -1,12 +1,11 @@
 {
-  "version": "0.13.0",
-  "file": "game-0.13.0.json.gz",
-  "size": 1622987,
-  "sha256": "6077a579321ad81bfe2009476689e92fff703f067d07b8bb2bf46a01767b2685",
+  "version": "0.14.0",
+  "file": "game-0.14.0.json.gz",
+  "size": 1647076,
+  "sha256": "df4fb3e5d8c37b4ee97fe141a5efb1c4d676b608a4508a612015a3123acc707c",
   "notes": [
-    "Mitarbeiter haben jetzt Gesichter, Talente und werden mit der Zeit besser",
-    "Filialleiter: selbst ausbilden oder fertig einstellen, dann läuft der Laden von allein",
-    "Eigene Firmenzentrale, die mit deinem Vermögen bis zum Wolkenkratzer wächst",
-    "Labor: bessere Technik erforschen und eigene Produkte mit eigenem Namen erfinden"
+    "Neue Branchen: Restaurant, Kino, Hotel, Tankstelle, Autohaus, Freizeitpark und Stadion mit Spieltagen",
+    "Fünf Wahrzeichen, die es nur einmal auf der Welt gibt und die Touristen anlocken",
+    "Autofabrik: baue eigene Autos für dein Autohaus"
   ]
 }

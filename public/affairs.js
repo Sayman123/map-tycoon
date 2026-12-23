@@ -16,6 +16,7 @@
       bau:    { name: 'Bauboom', icon: 'hammer', color: '#b86a10', boost: { holz: 1.8, stahl: 2, stoff: 1.4 }, km: 500, min: 10, rank: 0, text: 'Überall wird gebaut. Holz und Stahl sind gefragt.' },
       trend:  { name: 'Sneaker-Trend', icon: 'footprints', color: '#1d1f26', boost: { sneaker: 2 }, km: 0, min: 8, rank: 2, text: 'Ein Star trägt sie, jetzt will sie jeder.' },
       umzug:  { name: 'Umzugswelle', icon: 'sofa', color: '#0c8073', boost: { moebel: 1.9, holz: 1.2 }, km: 300, min: 9, rank: 3, text: 'Viele ziehen um und brauchen neue Möbel.' },
+      ferien: { name: 'Ferienverkehr', icon: 'car', color: '#2f75b8', boost: { kraftstoff: 2, wasser: 1.3, autos: 1.4 }, km: 500, min: 9, rank: 1, text: 'Alle fahren in den Urlaub und müssen tanken.' },
       knapp:  { name: 'Stromknappheit', icon: 'zap', color: '#a8821a', boost: { strom: 1.6 }, km: 600, min: 8, rank: 1, text: 'Haushalte zahlen 60 % mehr für deinen Strom.' },
       sturm:  { name: 'Sturm', icon: 'cloud-lightning', color: '#3b4a6b', boost: {}, km: 250, min: 5, rank: 1, sky: 'sturm', text: 'Er kann Stromleitungen beschädigen.' },
     };
@@ -47,7 +48,7 @@
     const GIVERS = {
       eis: ['Stadtfest', 'Freibad am See', 'Zirkus Morelli', 'Schulfest'], milch: ['Molkerei Sonnental', 'Schulkantine', 'Café Milchmond'], getreide: ['Bäckerei Krume', 'Mühle Walter', 'Brauerei Hopfen'], wasser: ['Marathon', 'Krankenhaus', 'Sommerfestival'],
       lebensmittel: ['Hotel Adler', 'Krankenhaus', 'Filmteam', 'Schulkantine'], holz: ['Baustelle Hafenstraße', 'Tischlerei Span', 'Spielplatzbau'], baumwolle: ['Modehaus Faden', 'Näherei Flink'], kautschuk: ['Reifenwerk', 'Turnhalle Nord'], erz: ['Gießerei Glut', 'Schienenbau'],
-      stoff: ['Theater am Markt', 'Modehaus Faden', 'Segelclub'], stahl: ['Brückenbau', 'Baustelle Hafenstraße', 'Werft'], sneaker: ['Marathon', 'Fußballverein', 'Filmteam'], moebel: ['Hotel Adler', 'Neues Rathaus', 'Studentenwohnheim'], strom: ['Freizeitpark', 'Krankenhaus', 'Musikfestival'],
+      stoff: ['Theater am Markt', 'Modehaus Faden', 'Segelclub'], kraftstoff: ['Taxizentrale', 'Fahrschule Blinker', 'Stadtwerke'], autos: ['Autovermietung', 'Taxizentrale', 'Polizei'], stahl: ['Brückenbau', 'Baustelle Hafenstraße', 'Werft'], sneaker: ['Marathon', 'Fußballverein', 'Filmteam'], moebel: ['Hotel Adler', 'Neues Rathaus', 'Studentenwohnheim'], strom: ['Freizeitpark', 'Krankenhaus', 'Musikfestival'],
     };
     const MAX_OPEN = 3, MAX_ON = 3;
     /** Verkäufe einer Ware pro Minute, geschätzt aus allen offenen Läden. */

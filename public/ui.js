@@ -135,6 +135,7 @@
   const TABS = {
     Lebensmittel: ['shopping-basket', 'Eis, Snacks und Supermärkte.'], 'Geschäfte': ['store', 'Sneaker, Möbel und Baumaterial.'], Wohnen: ['house', 'Häuser kaufen und an Familien vermieten.'],
     Strom: ['zap', 'Such dir eine Anlage aus und stell sie selbst auf freie Felder. Der Strom fließt in deinen Speicher und wird verkauft.'], Wasser: ['droplets', 'Trinkwasser für Häuser, Läden und Fabriken.'], Rohstoffe: ['wheat', 'Auf dem Land ist der Boden billig. Achte auf das Klima.'],
+    Freizeit: ['clapperboard', 'Restaurant, Hotel, Kino und mehr. Leben von ihren Gästen.'], Wahrzeichen: ['landmark', 'Jedes gibt es nur einmal auf der Welt. Touristen zahlen Eintritt und kaufen in der Nähe ein.'],
     Fabriken: ['factory', 'Machen aus Rohstoffen teure Waren. Brauchen Personal und Strom.'], Logistik: ['warehouse', 'Lager, Häfen und Flughäfen für den Handel mit der ganzen Welt.'],
   };
   const near = (a, b) => E.distKm(a, b) < 0.004;
@@ -162,6 +163,8 @@
     if (t.rent) return 'Bringt Miete pro Familie';
     if (t.power === 'hub') return 'Speichert 60 MWh';
     if (t.charge) return 'Lädt Autos mit Strom aus deinem Speicher oder aus dem Netz';
+    if (t.once) return 'Lockt Touristen aus aller Welt an';
+    if (t.guests) return (t.in ? 'Braucht ' + list(t.in) + '. ' : '') + 'Lebt von zahlenden Gästen';
     if (t.sell) return 'Verkauft ' + Object.keys(t.sell).map((g) => GOODS[g].name).join(', ');
     if (t.out) return (t.in ? 'Braucht ' + list(t.in) + '. ' : '') + 'Liefert bis zu ' + list(t.out) + ' pro Minute';
     if (t.line) return 'Schickt ' + E.LINES[t.line].many + ' in die ganze Welt, verdient an Fracht und verkauft deine Ware am Ziel';
@@ -177,7 +180,7 @@
   const team = (cur) => head('Mitspieler') + '<div class="seg parts" role="tablist">' + TEAM.map(([v, n]) => '<button type="button" role="tab" data-do="open" data-v="' + v + '" aria-pressed="' + (v === cur) + '" aria-selected="' + (v === cur) + '">' + n + '</button>').join('') + '</div>';
   const VIEWS = {
     build() {
-      const tab = ui.tab || 'Lebensmittel', real = (t) => (t.sell && !t.mobile) || t.rent;
+      const tab = ui.tab || 'Lebensmittel', real = E.needsHouse;
       return head('Bauen') + '<div class="tabs" role="tablist">' + Object.entries(TABS).map(([g, [ic]]) => '<button type="button" role="tab" data-do="tab" data-v="' + g + '" aria-selected="' + (g === tab) + '">' + icon(ic) + g + '</button>').join('') + '</div>' +
         '<p class="sub">' + TABS[tab][1] + '</p>' + (tab === 'Strom' ? unitCards(nearHub() && full(nearHub())) + '<h3>Speicher</h3>' : '') + Object.entries(TYPES).filter(([, t]) => t.group === tab).sort(([a], [b]) => !!locked(a) - !!locked(b)).map(([k, t]) => card(k, t, t.cost, 'pick', real(t) ? 'Braucht ein echtes Haus.' : '')).join('') +
         (tab === 'Strom' ? hubList() : '');
@@ -188,7 +191,7 @@
       if (k.kind === 'gesperrt' && k.art === 'gewerbe') return head(k.label || 'Geschäftsgebäude', 'building-2', '#52697a') + size + '<p style="margin-top:10px">Hier arbeitet eine Firma, die gerade nicht verkauft. Schau später noch einmal vorbei oder nimm ein blaues Gebäude.</p>';
       if (k.kind === 'gesperrt') return head('Unverkäuflich', 'building-2', '#52697a') + size + '<p style="margin-top:10px">Dieses Gebäude gehört der Stadt oder ist zu bekannt. Das bekommst du nicht. Such dir ein anderes.</p>';
       if (k.buyer && k.buyer !== S.me.id) return head('Wird gerade verkauft', 'house', player(k.buyer).color) + size + '<p style="margin-top:10px">' + esc(player(k.buyer).name) + ' kauft hier die Bewohner raus.</p>';
-      const rent = Object.assign({}, k, { size: h.size }), rc = E.houseCost('mietshaus', rent, site), shops = Object.entries(TYPES).filter(([, t]) => t.sell && !t.mobile).sort(([a], [b]) => (b === ui.want) - (a === ui.want) || !!locked(a) - !!locked(b));
+      const rent = Object.assign({}, k, { size: h.size }), rc = E.houseCost('mietshaus', rent, site), shops = Object.entries(TYPES).filter(([, t]) => E.needsHouse(t) && !t.rent).sort(([a], [b]) => (b === ui.want) - (a === ui.want) || !!locked(a) - !!locked(b));
       if (k.kind === 'gewerbe') return head(k.label || 'Geschäftsgebäude', k.firma ? TYPES[k.firma].icon : 'building-2', GameMap.KIND.gewerbe) + size + '<p class="sub">Hier wohnt niemand, du kannst sofort kaufen.</p>' +
         (k.firma ? '<h3>Laufende Firma übernehmen</h3>' + card(k.firma, TYPES[k.firma], E.houseCost(k.firma, rent, site), 'houseType', 'Personal und Ware sind schon da.') : '') + '<h3>' + (k.firma ? 'Oder etwas anderes eröffnen' : 'Laden eröffnen') + '</h3>' + shops.filter(([t]) => t !== k.firma).map(([t, T]) => card(t, T, E.houseCost(t, rent, site), 'houseType')).join('');
       return head(list.length ? 'Bewohntes Haus' : 'Leeres Haus', 'house', S.me.color) + size +
@@ -289,12 +292,13 @@
     let h = head(b.name, t.icon, S.me.color, Tower.model(b), b.type === 'zentrale' ? 'Größe ' + (b.stage || 1) + ' von ' + CREW.STAGES : 'Stufe ' + b.level + ' von ' + E.MAX_LEVEL + ', Kundschaft ×' + nf(m.demand, 1)) +
       '<div class="kpis"><div><b>' + eur(Math.round(m.rev)) + '</b><span>Einnahmen/min</span></div><div><b>' + eur(Math.round(m.exp)) + '</b><span>Ausgaben/min</span></div><div><b>' + signed(m.rev - m.exp) + '</b><span>Gewinn/min</span></div></div>' + (m.why ? '<p class="warn">' + esc(m.why) + '</p>' : '');
     if (E.climateFit(b.type, b.pos) < 1) h += '<p class="warn">Falsches Klima: nur 30 % Ertrag.</p>';
-    const needs = E.needsGoods(t), parts = [['jetzt', 'Überblick'], ...(goods.length || t.rent || t.charge ? [['ware', t.rent ? 'Miete' : t.charge ? 'Preis' : 'Preise']] : []), ...(CREW.canLead(b) ? [['leute', t.staff ? 'Personal' : 'Leitung']] : []), ['mehr', 'Mehr']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
+    const needs = E.needsGoods(t), parts = [['jetzt', 'Überblick'], ...(goods.length || t.rent || t.charge || t.guests ? [['ware', t.rent ? 'Miete' : t.charge || t.once ? 'Preis' : 'Preise']] : []), ...(CREW.canLead(b) ? [['leute', t.staff ? 'Personal' : 'Leitung']] : []), ['mehr', 'Mehr']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
     h += '<div class="seg parts" role="tablist">' + parts.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === part) + '" aria-selected="' + (k === part) + '">' + n + '</button>').join('') + '</div>';
     if (part === 'jetzt') {
       for (const e of S.affairs.news) { const x = E.EVENTS[e.k], up = Object.keys(x.boost).filter((g) => t.sell && t.sell[g]); if (up.length && E.eventHere(e, b.pos)) h += '<p class="trip">' + icon(x.icon) + '<span><b>' + x.name + '</b><small>' + up.map((g) => GOODS[g].name + ' ×' + nf(x.boost[g], 1)).join(', ') + '</small></span></p>'; }
       if (t.line) h += lineBox(b, f);
       if (b.type === 'zentrale') h += '<p style="margin-top:12px">Bringt allen deinen Läden <b>' + (b.stage || 1) + ' % mehr Verkäufe</b> und wächst von allein mit deinem Vermögen.</p>';
+      if (t.guests) h += guestBox(b, f);
       if (needs) h += supplyBox(b, f);
       if (t.power === 'hub') h += hubBox(b, f);
       if (t.charge) h += chargeBox();
@@ -302,10 +306,10 @@
       if (t.rent) h += '<h3>Mieter</h3><p><b>' + Math.floor(m.tenants + 1e-6) + ' von ' + m.homes + '</b> Wohnungen sind vermietet. Jede Familie zahlt ' + eur(+E.rentOf(f).toFixed(2)) + ' pro Minute.</p>';
       if (!needs && !t.rent && !t.power && out) { const cap = E.capacity(f, out), have = m.stock[out] || 0; h += '<h3>' + GOODS[out].name + ' im Lager</h3>' + bar(have, cap) + '<p class="sub">' + nf(have) + ' von ' + nf(cap) + ' ' + GOODS[out].unit + '</p>'; }
       if (b.house) h += roofBox(b, f);
-      if (t.sell || t.rent || m.mode === 'haushalte') h += townBox(b);
+      if (t.sell || t.rent || (t.guests && !t.once) || m.mode === 'haushalte') h += townBox(b);
       h += '<div class="wrap">' + (b.type === 'zentrale' ? '<button type="button" class="go" data-do="toLab">' + icon('flask-conical') + ' Zum Labor</button>' : b.level < E.MAX_LEVEL ? '<button type="button" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>' + icon('arrow-up') + ' Auf Stufe ' + (b.level + 1) + ' ausbauen, ' + eur(up) + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
     } else if (part === 'ware') {
-      if (t.sell || t.rent || t.charge || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
+      if (t.sell || t.rent || t.charge || t.guests || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : t.guests ? 'Eintritt und Preise' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : t.guests ? 'Etwa ' + eur(t.guests.price * Math.sqrt(m.wealth) * m.price) + ' pro Gast. Teurer bringt mehr pro Gast, aber es kommen weniger.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
       if (goods.length) h += '<h3>Waren</h3>' + goods.map((g) => stockRow(b, f, g, site, coming[g] || 0)).join('');
       if (out) h += '<h3>Was passiert mit ' + GOODS[out].name + '?</h3>' + seg('mode', m.mode, [...(out === 'strom' || out === 'wasser' ? [['haushalte', 'An Haushalte']] : []), ['markt', 'Überschuss verkaufen'], ['lager', 'Behalten']]) + '<p class="sub" style="margin-top:6px">' + ({ haushalte: 'Die Häuser in der Umgebung kaufen alles, was sie brauchen.', markt: 'Was über 60 % Lagerstand liegt, geht an den Großhandel.', lager: 'Bleibt für deine Firmen und den Markt liegen.' })[m.mode] + (out === 'strom' && m.mode !== 'haushalte' ? ' Deine Fabriken nehmen sich den Strom von selbst.' : '') + '</p>';
     } else if (part === 'leute') h += staffBox(b, f);
@@ -313,6 +317,13 @@
       (b.sale ? '<p>Steht für ' + eur(b.sale) + ' zum Verkauf.</p><button type="button" data-do="unsale">Nicht mehr verkaufen</button>' : '<div class="line">' + field('salePrice', 'An Spieler verkaufen für €', number('salePrice', b.worth)) + '<button type="button" data-do="sale">Anbieten</button></div>') +
       '<div class="wrap"><button type="button" data-do="set" data-k="on" data-v="' + (m.on ? '' : '1') + '">' + (m.on ? 'Vorübergehend schließen' : 'Wieder öffnen') + '</button>' + (ui.sure ? '<button type="button" class="go" data-do="demolish">Ja, für ' + eur(b.worth * 0.5) + ' abgeben</button>' : '<button type="button" data-do="sure">' + (b.house ? 'An eine NPC-Familie abgeben' : 'Abreißen') + '</button>') + '</div></div>';
     return h;
+  }
+  /** Wie viele Gäste da sind und was sie gerade anlockt. */
+  function guestBox(b, f) {
+    const t = TYPES[b.type], x = E.leisure.rhythm(b, S.now), near = E.leisure.sights(world.buildings, b.pos).filter((o) => o.id !== b.id), line = (ic, a, c) => '<p class="trip">' + icon(ic) + '<span><b>' + a + '</b><small>' + c + '</small></span></p>';
+    let h = line('users', nf(b.my.crowd || 0) + (t.once ? ' Touristen' : ' Gäste') + ' pro Minute', 'Jeder zahlt etwa ' + eur(t.guests.price * Math.sqrt(b.my.wealth) * b.my.price));
+    if (x.text) h += line('ticket', x.text, 'Es ist gerade ' + (x.f > 1.3 ? 'voll' : x.f > 0.8 ? 'gut besucht' : 'ruhig')); if (x.ms) h += line('goal', x.on ? 'Das Spiel läuft' : 'Nächstes Spiel in ' + time(x.ms), x.on ? 'Noch ' + time(x.ms) + ', die Ränge sind voll' : 'Zwischen den Spielen kommt niemand');
+    if (t.once) h += line('map-pinned', 'Einmalig auf der Welt', 'Läden bis ' + E.leisure.NEAR + ' km weit verkaufen 10 % mehr, Freizeitbetriebe 25 %'); else if (near.length) h += line('landmark', near.length === 1 ? esc(near[0].name) + ' ist in der Nähe' : near.length + ' Wahrzeichen in der Nähe', 'Touristen bringen ' + 25 * Math.min(4, near.length) + ' % mehr Gäste'); return h;
   }
   const bar = (have, cap, plus) => '<div class="bigfill" role="img" aria-label="Lager ' + nf(have / cap * 100) + ' % voll"><i style="width:' + Math.min(100, have / cap * 100).toFixed(1) + '%"' + (have / cap < 0.15 ? ' class="low"' : '') + '></i>' + (plus ? '<em style="width:' + Math.min(100 - have / cap * 100, plus / cap * 100).toFixed(1) + '%"></em>' : '') + '</div>';
   const time = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 90 ? s + ' s' : nf(s / 60, 1) + ' min'; };
@@ -424,7 +435,7 @@
   }
 
   // ---------- Platzieren ----------
-  const needsHouse = (t) => (t.sell && !t.mobile) || !!t.rent;
+  const needsHouse = E.needsHouse;
   function openHouse(house, want) { $('tip').hidden = true; open('house', { house, want, id: house.pos.join() }); GameMap.ghost({ color: '#ffc93c', house: { ring: house.ring, height: house.height } }); }
   const clearPlan = () => { $('tip').hidden = true; mouse = null; if (booted) { GameMap.ghost(null); GameMap.range(null); Plan.show(null); } };
   function startPlacing(type, mode, id, more) { clearPlan(); ui = { view: null }; placing = Object.assign({ type, mode, id }, more); document.body.classList.add('pick'); render(); }
@@ -484,7 +495,7 @@
     let h = '<div class="row">' + badge(t.icon, S.me.color) + '<div><b>' + (p.mode === 'move' ? t.name + ' umstellen' : t.name) + '</b><br><span class="sub">' + (!s ? p.then ? 'Zuerst brauchst du einen Speicher. Such dir ein freies Feld, danach stellst du ringsum ' + E.UNITS[p.then].many + ' auf.' : needsHouse(t) ? 'Tippe auf ein echtes Haus. Zoome dafür nah ran.' : 'Such dir einen freien Platz. Grüne Felder passen, auf roten steht schon etwas.' : esc(s.land ? (s.city ? s.city + ', ' : '') + s.countryName : 'Hier ist Wasser. Such dir einen Platz an Land.')) + '</span></div><button type="button" class="x" data-do="stop" aria-label="Abbrechen">' + icon('x') + '</button></div>';
     if (s && s.land) {
       const cost = p.mode === 'build' ? E.buildCost(p.type, s) : p.mode === 'move' ? 20 + E.distKm(byId.get(p.id).pos, p.pos) * 0.3 : 0, f = [];
-      if (t.sell || p.type === 'stromspeicher' || p.type === 'brunnen' || p.type === 'wasserwerk') f.push(['Kundschaft', '×' + nf(s.demand, 2), s.demand > 1 ? 'ok' : s.demand < 0.5 ? 'bad' : '']);
+      if (t.sell || t.guests || p.type === 'stromspeicher' || p.type === 'brunnen' || p.type === 'wasserwerk') f.push(['Kundschaft', '×' + nf(s.demand, 2), s.demand > 1 ? 'ok' : s.demand < 0.5 ? 'bad' : '']);
       f.push(['Boden', '×' + nf(s.ground, 2), '']);
       if (t.power === 'hub') f.push(['Wind', nf(s.wind * 100) + ' %', s.wind > 0.8 ? 'ok' : '']);
       if (t.power === 'hub') { const a = Array.from({ length: 24 }, (_, i) => E.sunAt(p.pos, S.now + i * E.DAY_MS / 24)).reduce((x, y) => x + y) / 24; f.push(['Sonne im Tagesschnitt', nf(a * 100) + ' %', a > 0.22 ? 'ok' : a < 0.1 ? 'bad' : '']); }
