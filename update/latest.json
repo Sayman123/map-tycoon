@@ -1,12 +1,12 @@
 {
-  "version": "0.12.0",
-  "file": "game-0.12.0.json.gz",
-  "size": 1602565,
-  "sha256": "314d011cd9377f43161a3b80ed24fa6154ab8611d571c5d223d7d96d8c84c83e",
+  "version": "0.13.0",
+  "file": "game-0.13.0.json.gz",
+  "size": 1622987,
+  "sha256": "6077a579321ad81bfe2009476689e92fff703f067d07b8bb2bf46a01767b2685",
   "notes": [
-    "Häfen und Flughäfen: Deine Schiffe und Flugzeuge fahren sichtbar um die ganze Welt",
-    "Schick deine Waren mit und verkaufe sie in New York, Shanghai oder Tokio",
-    "Gut versorgte Bezirke wachsen, neue Wohnhäuser entstehen und bringen mehr Kunden",
-    "Geräusche und Musik, einstellbar unter Mehr"
+    "Mitarbeiter haben jetzt Gesichter, Talente und werden mit der Zeit besser",
+    "Filialleiter: selbst ausbilden oder fertig einstellen, dann läuft der Laden von allein",
+    "Eigene Firmenzentrale, die mit deinem Vermögen bis zum Wolkenkratzer wächst",
+    "Labor: bessere Technik erforschen und eigene Produkte mit eigenem Namen erfinden"
   ]
 }
