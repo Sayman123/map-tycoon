@@ -25,8 +25,9 @@
   function toast(text, kind) {
     if (kind === 'rang' && booted && S) return;                 // dafür gibt es die große Feier
     Sound.play(/^abz/.test(kind) ? 'ziel' : { geld: 'kasse', fehler: 'fehler', ziel: 'ziel', rivale: 'hinweis', ereignis: 'hinweis' }[kind] || 'klick', 0.8, 0.6);
-    const d = document.createElement('div'); d.textContent = text; if (/^abzeichen:/.test(kind)) { d.innerHTML = medal(kind.slice(10), 1) + '<span>' + esc(text) + '</span>'; kind = 'ziel abz'; } if (kind) d.className = kind;
-    $('toasts').append(d); while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
+    for (const x of $('toasts').children) if (x.dataset.t === text) x.remove();
+    const d = document.createElement('div'); d.dataset.t = text; d.textContent = text; if (/^abzeichen:/.test(kind)) { d.innerHTML = medal(kind.slice(10), 1) + '<span>' + esc(text) + '</span>'; kind = 'ziel abz'; } if (kind) d.className = kind;
+    $('toasts').append(d); while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
     setTimeout(() => d.remove(), /ziel|rivale|ereignis/.test(kind) ? 8000 : 4500);
   }
 
@@ -47,7 +48,7 @@
       solo: true,
       async resume() { await load(); if (!pid) return false; run(); return true; },
       async join(a) { w = E.create(Date.now()); try { pid = E.join(w, a).id; } catch (e) { return { ok: false, error: e.message }; } save(); run(); return { ok: true }; },
-      async cmd(c, a) { const r = E.command(w, pid, c, a); if (r.ok) { loop(); await save(); } return r; },
+      async cmd(c, a) { const had = w.players[pid].cash, r = E.command(w, pid, c, a); if (r.ok) r.paid = w.players[pid].cash - had; if (r.ok) { loop(); await save(); } return r; },
       flush: () => save(),
       async reset() { w = pid = null; await disk.del().catch(() => {}); location.reload(); },
     };
@@ -74,6 +75,7 @@
   async function act(cmd, args, okText) {
     const r = await game.cmd(cmd, args || {});
     if (!r.ok) toast(r.error || 'Das hat nicht geklappt.', 'fehler'); else if (okText) toast(okText, 'geld');
+    if (r.ok && r.paid) Fx.paid(r.paid, signed(r.paid));
     return r;
   }
 
@@ -102,14 +104,14 @@
       if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName || (o.id || '') !== (n.id || '')) { o.replaceWith(n.cloneNode(true)); continue; }
       if (n.nodeType === 3) { if (o.data !== n.data) o.data = n.data; continue; }
       if (n.nodeType !== 1) continue;
-      for (const at of [...o.attributes]) if (!n.hasAttribute(at.name) && !(at.name === 'open' && o.nodeName === 'DETAILS')) o.removeAttribute(at.name);
-      for (const at of n.attributes) if (o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
+      if (o !== Fx.tile) for (const at of [...o.attributes]) if (!n.hasAttribute(at.name) && !(at.name === 'open' && o.nodeName === 'DETAILS')) o.removeAttribute(at.name);
+      if (o !== Fx.tile) for (const at of n.attributes) if (o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
       morph(o, n);
     }
     while (a.childNodes.length > b.childNodes.length) a.lastChild.remove();
   }
   function paint(el, html, key) {
-    if (el.dataset.key !== key) { el.dataset.key = key; el.innerHTML = html; el.scrollTop = 0; return; }
+    if (el.dataset.key !== key) { const kin = el.id === 'panel' && ui.view + (ui.id || ''), part = kin && el.dataset.kin === kin && !!el.querySelector('.parts, .tabs'); el.dataset.key = key; el.innerHTML = html; el.scrollTop = 0; if (kin) { el.dataset.kin = kin; Fx.enter(el, !part); } return; }
     const t = document.createElement('template'); t.innerHTML = html; morph(el, t.content);
   }
 
@@ -118,7 +120,7 @@
   function render() {
     if (!S) return;
     const flow = mine().reduce((s, b) => s + b.my.rev - b.my.exp, 0);
-    $('cash').textContent = eur(Math.floor(S.me.cash)); $('flow').textContent = signed(flow) + ' pro Minute'; $('flow').className = flow < 0 ? 'neg' : '';
+    Fx.money($('cash'), Math.floor(S.me.cash), eur); $('flow').textContent = signed(flow) + ' pro Minute'; $('flow').className = flow < 0 ? 'neg' : '';
     paint($('flag'), icon(S.me.logo || 'store'), 'logo' + S.me.logo); $('flag').style.background = S.me.color; $('firm').textContent = S.me.name;
     const lng = booted ? GameMap.map.getCenter().lng : 0, h = (((S.now % E.DAY_MS) / E.DAY_MS * 24 + lng / 15) % 24 + 24) % 24;
     const at = booted ? GameMap.map.getCenter().toArray() : [0, 0], w = E.weather(at, S.now), dark = E.sunHeight(at, S.now) < -0.05;
@@ -143,6 +145,7 @@
     Freizeit: ['clapperboard', 'Restaurant, Hotel, Kino und mehr. Leben von ihren Gästen.'], Wahrzeichen: ['landmark', 'Jedes gibt es nur einmal auf der Welt. Touristen zahlen Eintritt und kaufen in der Nähe ein.'],
     Fabriken: ['factory', 'Machen aus Rohstoffen teure Waren. Brauchen Personal und Strom.'], Stadt: ['school', 'Deine Geschenke an die Stadt. Sie bringen kein Geld, aber neue Einwohner und einen guten Ruf. Jede Art wirkt beim ersten Mal am stärksten.'], Dienste: ['car-taxi-front', 'Taxi, Bus, Müllabfuhr und Recycling. Du arbeitest für die Leute in der Stadt.'], Logistik: ['warehouse', 'Lager, Häfen und Flughäfen für den Handel mit der ganzen Welt.'],
   };
+  const HUE = { Lebensmittel: '#c8452f', 'Geschäfte': '#b0408a', Wohnen: '#2d8455', Strom: '#b07a00', Wasser: '#1c7fb8', Rohstoffe: '#8d6a1f', Freizeit: '#7d4bbd', Wahrzeichen: '#a0662c', Fabriken: '#566b7a', Stadt: '#23837d', Dienste: '#c0651a', Logistik: '#3c5fc0' };
   const near = (a, b) => E.distKm(a, b) < 0.004;
   /** Was über ein Haus bekannt ist: gespeicherter Stand oder die Beschreibung aus den Spielregeln. */
   const houseState = (h) => (world.houses || []).find((x) => Math.abs(x.pos[1] - h.pos[1]) < 0.0001 && near(x.pos, h.pos)) || Object.assign(E.describeHouse(h, h.pos, S.now, h.art), { firma: h.firma, label: h.label });
@@ -160,7 +163,7 @@
   }).join('');
   const hubList = () => { const l = mine().filter((b) => b.type === 'stromspeicher'); return l.length ? '<h3>An deinen Speichern aufstellen</h3>' + l.map((b) => firmCard(b, (b.units || []).length + ' Anlagen', 'Antippen, um Panels und Windräder aufzustellen')).join('') : ''; };
   const head = (t, ic, color, pic, sub, stars) => '<div class="head">' + (pic ? '<img src="' + Models.picture(pic, color) + '" alt="" width="56" height="56">' : ic ? badge(ic, color) : '') + '<h2>' + esc(t) + (sub ? '<small>' + (stars ? '<span class="star">' + icon('star') + nf(stars, 1) + '</span> ' : '') + esc(sub) + '</small>' : '') + '</h2><button type="button" class="x" data-do="close" aria-label="Schließen">' + icon('x') + '</button></div>';
-  function open(view, more) { stopPlacing(); ui = Object.assign({ view }, more); render(); }
+  function open(view, more) { if (Handy.open && innerWidth < 1100) Handy.toggle(); stopPlacing(); ui = Object.assign({ view }, more); render(); }
   function close() { ui = { view: null }; $('panel').hidden = true; }
   const recipe = (t) => {
     const list = (o) => Object.entries(o).map(([g, n]) => nf(n, 1) + ' ' + GOODS[g].name).join(', ');
@@ -188,7 +191,7 @@
   const VIEWS = {
     build() {
       const tab = ui.tab || 'Lebensmittel', real = E.needsHouse;
-      return head('Bauen') + '<div class="tabs" role="tablist">' + Object.entries(TABS).map(([g, [ic]]) => '<button type="button" role="tab" data-do="tab" data-v="' + g + '" aria-selected="' + (g === tab) + '">' + icon(ic) + g + '</button>').join('') + '</div>' +
+      return head('Bauen') + '<div class="tabs" role="tablist">' + Object.entries(TABS).map(([g, [ic]]) => '<button type="button" role="tab" data-do="tab" data-v="' + g + '" style="--c:' + HUE[g] + '" aria-selected="' + (g === tab) + '">' + icon(ic) + g + '</button>').join('') + '</div>' +
         '<p class="sub">' + TABS[tab][1] + '</p>' + (tab === 'Strom' ? unitCards(nearHub() && full(nearHub())) + '<h3>Speicher</h3>' : '') + Object.entries(TYPES).filter(([, t]) => t.group === tab).sort(([a], [b]) => !!locked(a) - !!locked(b)).map(([k, t]) => card(k, t, t.cost, 'pick', real(t) ? 'Braucht ein echtes Haus.' : '')).join('') +
         (tab === 'Strom' ? hubList() : '');
     },
@@ -215,7 +218,7 @@
       const tr = S.me.trucks || [];
       const part = ui.part || 'mein', bad = l.filter((b) => b.my.why), good = l.filter((b) => !b.my.why), row = (b) => firmCard(b, signed(b.my.rev - b.my.exp) + '/min', b.my.why || (TYPES[b.type].name === b.name ? 'Läuft' : TYPES[b.type].name));
       const top = head('Firmen') + '<div class="seg parts" role="tablist">' + [['mein', 'Meine ' + l.length], ['kauf', 'Zu kaufen'], ['lkw', 'Fuhrpark ' + tr.length]].map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === part) + '" aria-selected="' + (k === part) + '">' + n + '</button>').join('') + '</div>';
-      if (part === 'mein') return top + (bad.length ? '<h3>Braucht dich<span class="num">' + bad.length + '</span></h3>' + bad.map(row).join('') : '') + (good.length ? '<h3>Läuft gut<span class="num">' + good.length + '</span></h3>' + good.map(row).join('') : '') + (l.length ? '' : '<p class="sub">Du hast noch keine Firma. Unter „Bauen“ geht es los.</p>');
+      if (part === 'mein') return top + (bad.length ? '<h3>Braucht dich<span class="num">' + bad.length + '</span></h3>' + bad.slice(0, ui.all || bad.length < 7 ? 999 : 5).map(row).join('') + (ui.all || bad.length < 7 ? '' : '<button type="button" class="wide" data-do="allBars">' + (bad.length - 5) + ' weitere zeigen</button>') : '') + (good.length ? '<h3>Läuft gut<span class="num">' + good.length + '</span></h3>' + good.map(row).join('') : '') + (l.length ? '' : '<p class="sub">Du hast noch keine Firma. Unter „Bauen“ geht es los.</p>');
       if (part === 'kauf') return top + (sale.map((b) => firmCard(b, eur(b.sale), 'Stufe ' + b.level + ', ' + (b.owner === NPC ? 'steht leer' : 'von ' + player(b.owner).name))).join('') || '<p class="sub">Gerade ist nichts im Angebot.</p>');
       return top + motorPool();
     },
@@ -268,7 +271,7 @@
     more() {
       return head('Mehr') + (game.solo ? '<h3>Allein spielen</h3><p>Dein Spielstand liegt in diesem Browser. Wenn du wiederkommst, werden bis zu 8 Stunden nachgerechnet.</p>' + (ui.sure ? '<div class="box"><p>Wirklich alles löschen? Das lässt sich nicht rückgängig machen.</p><div class="line"><button type="button" class="go" data-do="reset">Löschen</button><button type="button" data-do="unsure">Behalten</button></div></div>' : '<div class="wrap"><button type="button" data-do="sure">Neu anfangen</button></div>') :
         '<h3>Dein Spielcode</h3><p>Mit diesem Code spielst du auf einem anderen Gerät weiter. Gib ihn niemandem, er ist dein Passwort.</p><div class="line"><input id="myCode" readonly value="' + esc(game.code) + '" aria-label="Spielcode"><button type="button" data-do="copy">Kopieren</button></div><h3>Freunde einladen</h3><p>' + (invite.length ? 'Sie geben diese Adresse in der App unter „Einer Welt beitreten“ ein oder öffnen sie im Browser: <b style="user-select:all">' + invite.map(esc).join('</b> oder <b style="user-select:all">') + '</b>. Das geht im gleichen WLAN, solange Map-Tycoon bei dir offen ist.' : 'Schick ihnen die Adresse dieser Welt.') + '</p><div class="wrap"><button type="button" data-do="logout">Abmelden</button></div>') +
-        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Hilfe</h3><button type="button" class="toggle" role="switch" data-do="helper" aria-checked="' + Guide.on + '"><span>Tipps von Mia</span><i></i></button><div class="wrap"><button type="button" data-do="again">Einführung noch einmal</button></div><h3>Ton</h3>' + [['tone', 'Geräusche', Sound.on], ['music', 'Musik', Sound.music]].map(([k, n, on]) => '<button type="button" class="toggle" role="switch" data-do="' + k + '" aria-checked="' + on + '"><span>' + n + '</span><i></i></button>').join('') + '<label class="loud" for="volume">' + icon('volume-2') + '<input id="volume" type="range" min="0" max="100" step="5" aria-label="Lautstärke" value="' + Math.round(Sound.volume * 100) + '"></label><h3>Karte</h3>' + [['sky', 'Tag, Nacht und Wetter', Sky.on], ['life', 'Verkehr und Leute', Life.on], ['kinds', 'Hausfarben', GameMap.kindsOn], ['terrain', 'Berge in 3D', terrainOn]].map(([k, n, on]) => '<button type="button" class="toggle" role="switch" data-do="' + k + '" aria-checked="' + on + '"><span>' + n + '</span><i></i></button>').join('') + '<p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>' + speed();
+        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Hilfe</h3><button type="button" class="toggle" role="switch" data-do="helper" aria-checked="' + Guide.on + '"><span>Tipps von Mia</span><i></i></button><div class="wrap"><button type="button" data-do="again">Einführung noch einmal</button></div><h3>Ton</h3>' + [['tone', 'Geräusche', Sound.on], ['music', 'Musik', Sound.music]].map(([k, n, on]) => '<button type="button" class="toggle" role="switch" data-do="' + k + '" aria-checked="' + on + '"><span>' + n + '</span><i></i></button>').join('') + '<label class="loud" for="volume">' + icon('volume-2') + '<input id="volume" type="range" min="0" max="100" step="5" aria-label="Lautstärke" value="' + Math.round(Sound.volume * 100) + '"></label><h3>Karte</h3>' + [['sky', 'Tag, Nacht und Wetter', Sky.on], ['life', 'Verkehr und Leute', Life.on], ['kinds', 'Hausfarben', GameMap.kindsOn], ['terrain', 'Berge in 3D', terrainOn], ['motion', 'Bewegung in der Oberfläche', Fx.on]].map(([k, n, on]) => '<button type="button" class="toggle" role="switch" data-do="' + k + '" aria-checked="' + on + '"><span>' + n + '</span><i></i></button>').join('') + '<p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>' + speed();
     },
   };
   let terrainOn = false, invite = [];
@@ -308,10 +311,10 @@
     const coming = {}; S.shipments.forEach((s) => { if (s.dest === b.id) for (const [g, q] of E.cargo(s)) coming[g] = (coming[g] || 0) + q; });
     const seg = (what, cur, opts) => '<div class="seg" role="group">' + opts.map(([v, n]) => '<button type="button" data-do="set" data-k="' + what + '" data-v="' + v + '" aria-pressed="' + (String(cur) === String(v)) + '">' + n + '</button>').join('') + '</div>';
     let h = head(b.name, t.icon, S.me.color, Tower.model(b, S.now), t.rent && b.house ? EST.RENO[b.reno || 0].name + ', ' + m.homes + ' Wohnungen' : t.tower ? EST.storeys(f, S.now).up + ' Etagen, Kundschaft ×' + nf(m.demand, 1) : b.type === 'zentrale' ? 'Größe ' + (b.stage || 1) + ' von ' + CREW.STAGES : t.gift ? 'Geschenk an die Stadt' : 'Stufe ' + b.level + ' von ' + E.MAX_LEVEL + ', Kundschaft ×' + nf(m.demand, 1), m.stars && E.nature.mean(m.stars)) +
-      '<div class="kpis"><div><b>' + eur(Math.round(m.rev)) + '</b><span>Einnahmen/min</span></div><div><b>' + eur(Math.round(m.exp)) + '</b><span>Ausgaben/min</span></div><div><b>' + signed(m.rev - m.exp) + '</b><span>Gewinn/min</span></div></div>' + (m.why ? '<p class="warn">' + esc(m.why) + '</p>' : m.on && !E.hours.open(b, S.now) ? '<p class="note">' + icon('moon') + 'Geschlossen bis ' + E.hours.mode(b).from + ' Uhr.</p>' : '');
+      '<div class="kpis"><div><b>' + eur(Math.round(m.rev)) + '</b><span>Einnahmen/min</span></div><div><b>' + eur(Math.round(m.exp)) + '</b><span>Ausgaben/min</span></div><div class="' + (m.rev >= m.exp ? 'up' : 'down') + '"><b>' + signed(m.rev - m.exp) + '</b><span>Gewinn/min</span></div></div>' + (m.why ? '<p class="warn">' + icon('triangle-alert') + esc(m.why) + '</p>' : m.on && !E.hours.open(b, S.now) ? '<p class="note">' + icon('moon') + 'Geschlossen bis ' + E.hours.mode(b).from + ' Uhr.</p>' : '');
     if (E.climateFit(b.type, b.pos) < 1) h += '<p class="warn">Falsches Klima: nur 30 % Ertrag.</p>';
-    const needs = E.needsGoods(t), parts = [['jetzt', 'Überblick'], ...(goods.length || t.rent || t.charge || t.guests || t.svc ? [['ware', t.rent ? 'Miete' : t.charge || t.once || SVC.KINDS[t.svc] && t.svc !== 'muell' ? 'Preis' : t.gets ? 'Lager' : 'Preise']] : []), ...(m.stars || (b.house && t.rent) ? [['kunden', t.rent ? 'Bezirk' : 'Kunden']] : []), ...(CREW.canLead(b) ? [['leute', t.staff ? 'Personal' : 'Leitung']] : []), ['mehr', 'Mehr']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
-    h += '<div class="seg parts" role="tablist">' + parts.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === part) + '" aria-selected="' + (k === part) + '">' + n + '</button>').join('') + '</div>';
+    const needs = E.needsGoods(t), parts = [['jetzt', 'Übersicht'], ...(goods.length || t.rent || t.charge || t.guests || t.svc ? [['ware', t.rent ? 'Miete' : t.charge || t.once || SVC.KINDS[t.svc] && t.svc !== 'muell' ? 'Preis' : t.gets ? 'Lager' : 'Preise']] : []), ...(m.stars || (b.house && t.rent) ? [['kunden', t.rent ? 'Bezirk' : 'Kunden']] : []), ...(CREW.canLead(b) ? [['leute', t.staff ? 'Personal' : 'Leitung']] : []), ['mehr', 'Mehr']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
+    h += '<div class="seg parts iconed" role="tablist">' + parts.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === part) + '" aria-selected="' + (k === part) + '">' + icon({ jetzt: 'layout-dashboard', ware: 'tag', kunden: 'users', leute: 'id-card', mehr: 'ellipsis' }[k]) + n + '</button>').join('') + '</div>';
     if (part === 'jetzt') {
       for (const e of S.affairs.news) { const x = E.EVENTS[e.k], up = Object.keys(x.boost).filter((g) => t.sell && t.sell[g]); if (up.length && E.eventHere(e, b.pos)) h += '<p class="trip">' + icon(x.icon) + '<span><b>' + x.name + '</b><small>' + up.map((g) => GOODS[g].name + ' ×' + nf(x.boost[g], 1)).join(', ') + '</small></span></p>'; }
       h += yearLine(b, t);
@@ -322,7 +325,7 @@
       if (needs) h += supplyBox(b, f);
       if (t.power === 'hub') h += hubBox(b, f);
       if (t.charge) h += chargeBox();
-      if (t.staff && (m.staff || []).length < E.jobs(f)) h += '<p class="warn">Es fehlt Personal: ' + (m.staff || []).length + ' von ' + E.jobs(f) + ' Stellen besetzt. <button type="button" data-do="hire" data-w="all">Alle einstellen</button></p>';
+      if (t.staff && (m.staff || []).length < E.jobs(f)) h += '<p class="warn">' + icon('triangle-alert') + 'Es fehlt Personal: ' + (m.staff || []).length + ' von ' + E.jobs(f) + ' Stellen besetzt. <button type="button" data-do="hire" data-w="all">Alle einstellen</button></p>';
       if (t.rent) h += estateBox(b, f);
       if (!needs && !t.rent && !t.power && out) { const cap = E.capacity(f, out), have = m.stock[out] || 0; h += '<h3>' + GOODS[out].name + ' im Lager</h3>' + bar(have, cap) + '<p class="sub">' + nf(have) + ' von ' + nf(cap) + ' ' + GOODS[out].unit + '</p>'; }
       if (t.gift || m.mode === 'haushalte') h += townBox(b); h += airBox(b, f);
@@ -670,7 +673,7 @@
 
   // ---------- Konzern: Karriere, Marke, Rivalen ----------
   const Konzern = (() => {
-    const PARTS = [['rang', 'Karriere'], ['zahlen', 'Statistik'], ['zentrale', 'Zentrale'], ['marke', 'Marke'], ['rivalen', 'Rivalen'], ['bank', 'Bank'], ['umwelt', 'Umwelt'], ['erfolge', 'Album']], C = () => S.concern;
+    const PARTS = [['rang', 'Karriere', 'award'], ['zahlen', 'Statistik', 'chart-line'], ['zentrale', 'Zentrale', 'building-2'], ['marke', 'Marke', 'palette'], ['rivalen', 'Rivalen', 'swords'], ['bank', 'Bank', 'landmark'], ['umwelt', 'Umwelt', 'leaf'], ['erfolge', 'Album', 'trophy']], C = () => S.concern;
     const meter = (a, b) => '<div class="meter"><i style="width:' + Math.min(100, Math.max(0, a / b * 100)).toFixed(1) + '%"></i></div>';
     const things = (r) => r.open.map((k) => '<span class="thing"><img src="' + Models.picture(k, S.me.color) + '" alt="" width="56" height="56">' + (TYPES[k] || E.UNITS[k]).name + '</span>').join('');
     function career() {
@@ -747,7 +750,7 @@
       }).join('');
     }
     return {
-      view() { const p = ui.part || 'rang'; return head('Konzern') + '<div class="seg parts six four" role="tablist">' + PARTS.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === p) + '" aria-selected="' + (k === p) + '">' + n + '</button>').join('') + '</div>' + (p === 'rang' ? career() : p === 'zahlen' ? figures() : p === 'marke' ? brand() : p === 'zentrale' ? office() : p === 'bank' ? bank() : p === 'umwelt' ? air() : p === 'erfolge' ? album() : foes()); },
+      view() { const p = ui.part || 'rang'; return head('Konzern') + '<div class="seg parts six four iconed" role="tablist">' + PARTS.map(([k, n, i]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === p) + '" aria-selected="' + (k === p) + '">' + icon(i) + n + '</button>').join('') + '</div>' + (p === 'rang' ? career() : p === 'zahlen' ? figures() : p === 'marke' ? brand() : p === 'zentrale' ? office() : p === 'bank' ? bank() : p === 'umwelt' ? air() : p === 'erfolge' ? album() : foes()); },
       things,
       DO: {
         toLab: () => open('concern', { part: 'zentrale' }), async research(d) { const r = await act('research', { k: d.k, name: val('n_' + d.k) }); if (r.ok) toast('Dein Labor legt los. Fertig in ' + time(r.ms) + '.', 'ziel'); },
@@ -835,7 +838,7 @@
     repair: (d) => act('repair', { id: d.id }, 'Der Reparaturtrupp hat alles wieder angeschlossen.'), loan: (d) => act('loan', { sum: +d.n }, 'Das Geld ist auf deinem Konto.'), repay: (d) => act('repay', { sum: d.n === 'alles' ? 'alles' : +d.n }, 'Zurückgezahlt.'),
     filter: () => act('filter', { id: ui.id }, 'Der Filter läuft.'), deko: (d) => placeDeko(byId.get(ui.shop), d.k), spin: (d) => { placing.yaw = +((placing.yaw + (d.n || 1) * Math.PI / 8) % (Math.PI * 2)).toFixed(3); follow(); }, undoDeko: () => act('undecorate', { id: placing.id }).then(() => { render(); follow(); }), dekoDone: () => { const s = placing.id; open('style', { shop: s }); }, toStyle: () => open('style', { shop: ui.id }),
     async undeko(d) { const l = byId.get(ui.shop).deko || [], i = l.map((x) => x[0]).lastIndexOf(d.k), r = await act('undecorate', { id: ui.shop, i }); if (r.ok) toast(E.decor.ITEMS[r.k].name + ' entfernt, ' + eur(Math.round(r.sum)) + ' zurück.', 'geld'); },
-    part: (d) => { ui.part = d.v; render(); }, span: (d) => { ui.span = d.v; render(); }, allBars: () => { ui.all = true; render(); }, mia: (d) => { Guide.click(d.v); render(); }, helper: () => { Guide.on = !Guide.on; store.set('mia', Guide.on ? '' : 'aus'); render(); }, again: () => { Guide.on = true; store.set('mia', ''); Guide.again(); render(); }, toFoes: () => open('concern', { part: 'rivalen' }), hireTruck: (d) => { ui.rent = !!d.v; render(); },
+    motion: () => { Fx.set(!Fx.on); store.set('calm', Fx.on ? '' : '1'); render(); }, part: (d) => { ui.part = d.v; ui.all = false; render(); }, span: (d) => { ui.span = d.v; render(); }, allBars: () => { ui.all = true; render(); }, mia: (d) => { Guide.click(d.v); render(); }, helper: () => { Guide.on = !Guide.on; store.set('mia', Guide.on ? '' : 'aus'); render(); }, again: () => { Guide.on = true; store.set('mia', ''); Guide.again(); render(); }, toFoes: () => open('concern', { part: 'rivalen' }), hireTruck: (d) => { ui.rent = !!d.v; render(); },
     async shares(d) { const r = await act('buyShares', { id: d.id, n: +d.n }); if (r.ok) toast(r.all ? E.RIVALS[d.id].name + ' gehört jetzt komplett dir!' : r.n + ' % von ' + E.RIVALS[d.id].name + ' gekauft.', r.all ? 'ziel' : 'geld'); }, async unshare(d) { const r = await act('sellShares', { id: d.id, n: +d.n }); if (r.ok) toast('Anteile für ' + eur(Math.round(r.sum)) + ' verkauft.', 'geld'); },
     async refill() { const r = await act('refill', { id: ui.id, own: ui.rent ? false : undefined }); if (r.ok) toast('Der LKW ist unterwegs. Ankunft in etwa ' + time(r.ms) + '.', 'geld'); },
     buyTruck: (d) => act('buyTruck', { k: d.k || 'lkw' }, V.CARS[d.k || 'lkw'].name + ' gekauft.'), async sellTruck(d) { const r = await act('sellTruck', { id: d.id }); if (r.ok) { ui.car = null; toast('Verkauft für ' + eur(r.sum) + '.', 'geld'); render(); } }, car: (d) => { ui.car = ui.car === d.id ? null : d.id; render(); }, async hireDriver(d) { const r = await act('hireDriver', { id: d.id, who: d.w }); if (r.ok) toast(r.name + ' fährt jetzt für dich.', 'ziel'); }, fireDriver: (d) => act('fireDriver', { id: d.id }), fixTruck: (d) => act('fixTruck', { id: d.id }, 'Wieder wie neu.'), jobsOff: (d) => act('jobsOff', { id: d.id, off: !!d.v }), toPool: () => open('firms', { part: 'lkw' }),
@@ -915,7 +918,7 @@
     $('codeBox').hidden = !server;
     $('hint').textContent = server ? 'Mehrspieler-Welt: Alle hier spielen auf derselben Karte.' : desktop ? '' : 'Du spielst allein in diesem Browser. Für Mehrspieler die Datei „Mehrspieler starten“ öffnen.';
     Life.crowd = (pos) => { if (!S) return 1; const t = S.towns.find((x) => x.k === E.townKey(pos)); return S.affairs.news.reduce((n, e) => n * (E.EVENTS[e.k].crowd && E.eventHere(e, pos) ? E.EVENTS[e.k].crowd : 1), 1 + (t ? t.g : 0)); };
-    Life.onSale = () => Sound.play('kasse', 0.4, 2.5); Guide.on = store.get('mia') !== 'aus'; Sound.on = store.get('ton') !== 'aus'; Sound.music = store.get('musik') !== 'aus'; if (store.get('laut')) Sound.volume = store.get('laut') / 100;
+    Life.onSale = () => Sound.play('kasse', 0.4, 2.5); Guide.on = store.get('mia') !== 'aus'; Fx.set(!store.get('calm')); Sound.on = store.get('ton') !== 'aus'; Sound.music = store.get('musik') !== 'aus'; if (store.get('laut')) Sound.volume = store.get('laut') / 100;
     Sound.scene = () => { if (!booted || !S) return { near: 0 }; const z = GameMap.map.getZoom(), c = GameMap.map.getCenter().toArray(), w = E.weather(c, S.now), n = Life.stats.cars; return { near: Math.max(0, Math.min(1, (z - 14.3) / 2.5)), busy: Math.min(1, 0.25 + n / 90), day: E.sunHeight(c, S.now) > 0, rain: w.kind === 'regen' ? 0.7 : w.kind === 'sturm' ? 1 : 0, port: world.buildings.some((b) => b.type === 'hafen' && Math.abs(b.pos[1] - c[1]) < 0.012 && Math.abs(b.pos[0] - c[0]) < 0.02) }; };
     Cargo.act = (c, a) => game.cmd ? game.cmd(c, a) : act(c, a);
     await GameMap.init({ onPick, onHover, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });

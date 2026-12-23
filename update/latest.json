@@ -1,12 +1,12 @@
 {
-  "version": "0.28.0",
-  "file": "game-0.28.0.json.gz",
-  "size": 1821652,
-  "sha256": "918da3d941a2afb0a3ecd67491184e6a3c965710e0aab50637ab9de8f5003606",
+  "version": "0.29.0",
+  "file": "game-0.29.0.json.gz",
+  "size": 1828575,
+  "sha256": "aa4da6897e1496f4582fc70e8e7672120f125405e5e41dd001001ce8ec70d170",
   "notes": [
-    "Firmen-Handy: Nachrichten, Anrufe und Schlagzeilen auf einem Handy",
-    "Leute rufen an und machen dir Angebote, zum Beispiel günstige Ware oder einen Bericht über deinen Laden",
-    "Die Zeitung Morgenrot schreibt über deine Firmen und die Rivalen",
-    "Weniger Meldungen auf der Karte, kleine Hinweise landen im Handy"
+    "Alles bewegt sich: Knöpfe federn, glänzen und Fenster gleiten hinein",
+    "Kacheln neigen sich zur Maus, der Kontostand rollt und zeigt, was etwas gekostet hat",
+    "Übersichtlicher: Reiter mit Symbolen, eigene Farbe je Baubereich, Gelb nur noch für Warnungen",
+    "Bewegung lässt sich unter Mehr ausschalten"
   ]
 }

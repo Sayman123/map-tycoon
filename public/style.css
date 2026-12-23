@@ -305,3 +305,51 @@ body.intro #lens, body.pick #lens { display: none; }
 body.intro #phoneBtn, body.pick #phoneBtn, body.intro #phone, body.pick #phone { display: none; } @media (min-width: 721px) { body.side #phoneBtn { right: 402px; } body.side #phone { right: 458px; } }
 @media (max-width: 720px) { #phoneBtn { right: 8px; bottom: 252px; } #phone { right: 50%; margin-right: -163px; bottom: 74px; height: min(600px, calc(100vh - 160px)); } body.side #phoneBtn { display: none; } }
 @media (prefers-reduced-motion: reduce) { #phone, #phoneBtn.ring svg { animation: none; } }
+
+/* Übersicht: ruhige Hinweise, Reiter mit Symbolen, Farbe je Bereich */
+.warn { display: flex; align-items: center; gap: 9px; } .warn svg { color: #a8660a; width: 20px; height: 20px; } .trip { background: var(--tint); } .trip > svg { color: #2b6a93; }
+.kpis .up b { color: var(--good); } .kpis .down b { color: var(--bad); }
+.seg.iconed button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px 6px; font-size: 13px; } .seg.iconed svg { width: 20px; height: 20px; }
+.tabs button svg { color: var(--c); } .tabs [aria-selected=true] svg { color: #fff; } .tabs [aria-selected=true] { background: var(--tint); }
+#panel { scrollbar-width: thin; scrollbar-color: #c3d0d8 transparent; }
+
+/* Bewegung */
+:root { --spring: cubic-bezier(.34, 1.7, .5, 1); --out: cubic-bezier(.2, .8, .25, 1); }
+button { transition: transform .28s var(--spring), background-color .16s, color .16s, box-shadow .2s; } button svg, .badge, .card img, .badge svg { transition: transform .32s var(--spring); }
+button:active:not(:disabled):not(.toggle):not(.card) { transform: scale(.94); transition-duration: .08s; } .card:active { transform: scale(.985); }
+button.go { position: relative; overflow: hidden; } button.go:active:not(:disabled) { transform: translateY(3px) scale(.98); }
+button.go::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: 0; width: 42%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .5), transparent); transform: translateX(-130%) skewX(-18deg); pointer-events: none; }
+.seg button, .tabs button, #bar button, #phone nav button { position: relative; z-index: 0; }
+.seg button[aria-pressed=true], #bar button[aria-pressed=true], #phone nav button[aria-pressed=true], .tabs [aria-selected=true] { background: none; }
+.seg button[aria-pressed=true]::before, #bar button[aria-pressed=true]::before, #phone nav button[aria-pressed=true]::before, .tabs [aria-selected=true]::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--ink); transform-origin: 0 0; animation: glide .38s cubic-bezier(.3, 1.25, .45, 1); }
+#bar button[aria-pressed=true]::before { background: #fff; } #bar button.main[aria-pressed=true]::before { background: var(--red); box-shadow: 0 0 0 2px #fff; } #phone nav button[aria-pressed=true]::before { background: var(--tint); }
+.tabs [aria-selected=true]::before { background: var(--c); }
+@keyframes glide { from { transform: translate(var(--dx, 0), var(--dy, 0)) scaleX(var(--sw, 1)); } }
+@media (hover: hover) {
+  button:hover:not(:disabled):not(.card):not(.toggle):not(.quiet):not([aria-pressed=true]):not([aria-selected=true]):not(.firm) { transform: translateY(-2px); }
+  button.go:hover:not(:disabled)::after { transform: translateX(340%) skewX(-18deg); transition: transform .7s var(--out); } button.go:hover:not(:disabled) svg { transform: translateX(3px) scale(1.12); }
+  button.go:hover:not(:disabled) { box-shadow: 0 5px 0 var(--red-d), 0 12px 22px rgba(217, 58, 38, .32); }
+  #bar button:hover svg { transform: scale(1.2) rotate(-7deg); } #bar button[data-v=more]:hover svg { transform: rotate(75deg) scale(1.1); } #bar button.main:hover svg { transform: rotate(-24deg) scale(1.2); }
+  .tabs button:hover svg, .seg.iconed button:hover svg { transform: translateY(-2px) scale(1.16); }
+  .card:hover .badge, .card:hover img { transform: scale(1.09) rotate(-3deg); } .card.unit:hover img { transform: scale(1.09); } .card > b, .card > .sub, .card > .flow { transition: transform .26s var(--out); } .card:hover > b, .card:hover > .sub, .card:hover > .flow { transform: translateX(4px); } .card:hover .badge svg { transform: rotate(3deg) scale(1.08); }
+  .x:hover svg { transform: rotate(90deg); } #lens:hover svg, #lensBtn:hover svg, #phoneBtn:hover svg { transform: scale(1.15) rotate(-6deg); }
+  .firm:hover #flag { transform: rotate(-8deg) scale(1.1); } #news button:hover i { transform: scale(1.12) rotate(-6deg); } .how summary:hover { color: var(--ink); }
+  .quiet:hover { color: var(--ink); text-decoration-thickness: 2px; }
+}
+#flag, #news i { transition: transform .32s var(--spring); }
+.decor button, .choice button, .decor.cars > div { transition: transform .22s var(--out), background-color .16s, border-color .16s, box-shadow .22s; }
+.decor button img, .decor.cars > div img { transition: transform .32s var(--spring); }
+.decor .tilt, .choice .tilt { transform: perspective(520px) rotateX(var(--rx)) rotateY(var(--ry)) scale(1.035) !important; box-shadow: 0 10px 22px rgba(10, 40, 60, .2); transition-duration: .08s, .16s, .16s, .22s; z-index: 1; position: relative; } .decor .tilt img { transform: scale(1.12) translateY(-2px); }
+.decor .tilt::after, .choice .tilt::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, .75), transparent 52%); mix-blend-mode: soft-light; }
+#panel { animation: side .36s var(--out); } @keyframes side { from { transform: translateX(46px); opacity: 0; } } @media (max-width: 720px) { @keyframes side { from { transform: translateY(60px); opacity: 0; } } }
+#placer { animation: up .34s var(--out); } @keyframes up { from { transform: translate(-50%, 40px); opacity: 0; } }
+.enter > *:not(.head), .swap > .parts ~ *, .swap > .tabs ~ * { animation: rise .36s var(--out) both; } @keyframes rise { from { transform: translateY(14px); opacity: 0; } }
+.enter > :nth-child(3), .swap > :nth-child(4) { animation-delay: .03s !important; } .enter > :nth-child(4), .swap > :nth-child(5) { animation-delay: .06s !important; } .enter > :nth-child(5), .swap > :nth-child(6) { animation-delay: .09s !important; } .enter > :nth-child(6), .swap > :nth-child(7) { animation-delay: .12s !important; } .enter > :nth-child(n+7), .swap > :nth-child(n+8) { animation-delay: .15s !important; }
+.enter .meter i, .swap .meter i, .enter .bigfill i, .swap .bigfill i { animation: grow .7s .12s var(--out) both; transform-origin: 0 0; } @keyframes grow { from { transform: scaleX(0); } }
+#toasts div { animation: drop .42s var(--spring); } @keyframes drop { from { opacity: 0; transform: translateY(-26px) scale(.92); } }
+#bar em, #phoneBtn em { animation: pop .4s var(--spring); } @keyframes pop { from { transform: scale(0); } }
+.toggle i::after, .switch input::after { transition: transform .3s var(--spring), left .3s var(--spring) !important; }
+.money { position: relative; } .paid { position: absolute; left: 10px; top: calc(100% + 5px); padding: 4px 11px; border-radius: 10px; font: 700 14px/1.3 Rubik, sans-serif; color: #fff; white-space: nowrap; box-shadow: var(--shadow); pointer-events: none; z-index: 2; animation: paid 1.7s var(--out) both; } .paid.plus { background: var(--good); } .paid.minus { background: var(--ink); }
+@keyframes paid { 0% { transform: translateY(-12px) scale(.8); opacity: 0; } 14%, 72% { transform: none; opacity: 1; } 100% { transform: translateY(10px); opacity: 0; } } .glad strong { animation: glad .5s var(--spring); transform-origin: 0 50%; } @keyframes glad { 40% { transform: scale(1.1); color: var(--good); } }
+.ripple { position: fixed; z-index: 20; overflow: hidden; pointer-events: none; } .ripple i { position: absolute; left: var(--x); top: var(--y); width: var(--d); height: var(--d); margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2); border-radius: 50%; background: rgba(255, 255, 255, .42); animation: ripple .5s ease-out both; } @keyframes ripple { from { transform: scale(0); } to { transform: scale(1); opacity: 0; } }
+body.calm *, body.calm *::before, body.calm *::after { animation: none !important; transition: none !important; } body.calm button:hover, body.calm button:hover svg, body.calm button:hover img, body.calm button:hover .badge { transform: none !important; }

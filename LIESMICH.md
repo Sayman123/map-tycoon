@@ -46,6 +46,7 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 - `public/lens.js`: Karten-Ansichten aus farbigen Sechsecken
 - `public/phone.js`: Regeln für Nachrichten, Anrufe und Schlagzeilen
 - `public/handy.js`: das Handy auf dem Bildschirm
+- `public/fx.js`: Bewegung in der Oberfläche, rollender Kontostand, gleitende Auswahl
 
 ## Quellen
 Straßen und Gebäude: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles, Daten von OpenStreetMap. Länder und Städte: Natural Earth (gemeinfrei). Kartenprogramm: MapLibre GL JS. Symbole: Lucide. Schrift: Rubik.
