@@ -28,7 +28,7 @@ const Life = (() => {
     gl_Position=m*vec4(q,1.); }`;
   const FS = `#version 300 es
   precision mediump float; in vec4 col; out vec4 o; void main(){ o=col; }`;
-  let map, gl, prog, loc, meshes = {}, anchor = null, unit = 1, world = null, my = null, on = true, colors = {}, last = 0, spin = 0;
+  let map, gl, prog, loc, meshes = {}, anchor = null, unit = 1, world = null, my = null, on = true, colors = {}, logos = {}, last = 0, spin = 0;
   let sim = new Traffic.Sim(), marks = null, zoom = 0;
 
   /** Sammelt pro Modell alle Standorte in einem Feld, das wiederverwendet wird. */
@@ -79,8 +79,8 @@ const Life = (() => {
       map = m; gl = g; prog = gl.createProgram();
       for (const [k, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const s = gl.createShader(k); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn('Shader:', gl.getShaderInfoLog(s)); gl.attachShader(prog, s); }
       ['p', 'n', 'c', 'part', 'a', 'b', 't', 'u'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog);
-      loc = { m: gl.getUniformLocation(prog, 'm'), pivot: gl.getUniformLocation(prog, 'pivot'), spin: gl.getUniformLocation(prog, 'spin'), night: gl.getUniformLocation(prog, 'night'), glow: gl.getUniformLocation(prog, 'glow'), tint: gl.getUniformLocation(prog, 'tint') }; Facade.init(gl);
-      const M = Models, make = { eiswagen: M.iceTruck(), stromspeicher: M.storage(), brunnen: M.well(), front: M.front(), crate: M.crate(), mast: M.mast(), spark: M.spark() };
+      loc = { m: gl.getUniformLocation(prog, 'm'), pivot: gl.getUniformLocation(prog, 'pivot'), spin: gl.getUniformLocation(prog, 'spin'), night: gl.getUniformLocation(prog, 'night'), glow: gl.getUniformLocation(prog, 'glow'), tint: gl.getUniformLocation(prog, 'tint') }; Facade.init(gl); Decals.init(gl);
+      const M = Models, make = { eiswagen: M.iceTruck(), stromspeicher: M.storage(), brunnen: M.well(), front: M.front(), sign: M.sign(), crate: M.crate(), mast: M.mast(), spark: M.spark() };
       make.depot = M.depot(); make.clkw = M.lorry(); make.dlkw = M.lorry(true);
       for (const k in M.UNITS) make[k] = M.UNITS[k]();
       M.CARS.forEach((k) => { make['c' + k] = M.car(k); make['d' + k] = M.car(k, true); }); M.PEOPLE.forEach((o, i) => { make['p' + i] = M.person(o); make['q' + i] = M.person(o, true); });
@@ -101,6 +101,7 @@ const Life = (() => {
       g.disable(g.BLEND); for (const k in statics) if (statics[k].n) draw(ready(k), statics[k]); if (plans) drawPlan(g, m, Sky.on ? sky.tint : [1, 1, 1]);
       if (live && zoom > 15.4 && lamps.n) draw(meshes.lamp, lamps); g.uniform1f(loc.glow, 0);
       if (live) for (const k in moving) if (!/Shadow$|Light$/.test(k)) draw(meshes[k], moving[k]);
+      if (zoom > 14.8) { Decals.draw(m, Sky.on ? sky.tint : [1, 1, 1], sky.night, live ? ['fest', 'tuer', 'lkw'] : ['fest', 'tuer']); g.useProgram(prog); }
       if (wires && wires.count && zoom > 14.6) draw(wires, wires.one); g.enable(g.BLEND);
       if (live && zoom > 15) { sparks.n = 0; sparks.dirty = true; Power.flow(clock + now - clockAt, dt, local(map.getCenter()), 500 * 2 ** Math.max(0, 16.5 - zoom), (x, y, z, s, c) => sparks.add(x, y, z, 0, s * clamp(1.5 + (17.5 - zoom) * 0.7, 1, 3.6), 0, c), (k) => meshes[k].pivot || 10); if (sparks.n) { g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); draw(meshes.spark, sparks); g.depthMask(true); } }
       g.bindVertexArray(null); if (active()) later();
@@ -151,21 +152,25 @@ const Life = (() => {
     g.disable(g.BLEND); g.useProgram(prog); for (const x of plans.models) { single.n = 0; single.add(...x.at); g.uniform3fv(loc.tint, x.tint); draw(ready(x.k), single); }
     g.bindVertexArray(flat.vao); g.useProgram(flat.p); g.enable(g.BLEND); g.depthMask(false); g.drawArrays(g.TRIANGLES, plans.first, plans.tiles.length / 7 - plans.first); g.depthMask(true); g.disable(g.BLEND); g.useProgram(prog); g.uniform3fv(loc.tint, sky);   // noch einmal über den Boden des Modells
   }
+  const plates = [];
+  /** Schild auf einem Mast, von beiden Seiten lesbar. */
+  function post(x, y, z, c, logo, k) { put(statics, 'sign').add(x, y, z, 0, k, 0, c); for (const e of [-1, 1]) plates.push([x, y + e * 0.09 * k, z + 3.55 * k, 0, e, 0.7 * k, c, logo, 1]); }
   function place() {
+    plates.length = 0;
     for (const k in statics) { statics[k].n = 0; statics[k].dirty = true; } const old = new Map(shops.map((s) => [s.b.id, s])); shops = []; if (!world || !anchor) return;
     for (const b of world.buildings) {
       const p = local(b.pos); if (Math.abs(p[0]) > 4000 || Math.abs(p[1]) > 4000) continue;
       const c = hex(b.owner === E.NPC ? GameMap.KIND.gewerbe : colors[b.owner] || '#d93a26'), z = lift(b.pos), big = 1 + (b.level - 1) * 0.08, t = E.TYPES[b.type], was = old.get(b.id), base = { b, z, color: c, slots: was ? was.slots : [], pull: was && was.b.pos[0] === b.pos[0] && was.b.pos[1] === b.pos[1] ? was.pull : E.siteInfo(b.pos).demand * Math.sqrt(b.level) };
-      if (b.type === 'eiswagen') { put(statics, 'eiswagen').add(p[0], p[1], z, Math.PI / 2, 1.25 * big, 0, c); shops.push(Object.assign(base, { door: [p[0], p[1] - 2.9 * big], open: true, out: [0, -1] })); }
+      if (b.type === 'eiswagen') { put(statics, 'eiswagen').add(p[0], p[1], z, Math.PI / 2, 1.25 * big, 0, c); shops.push(Object.assign(base, { door: [p[0], p[1] - 2.9 * big], open: true, out: [0, -1] })); if (logos[b.owner]) post(p[0] + 4 * big, p[1] - 2 * big, z, c, logos[b.owner], 1); }
       else {
-        if (!b.house && has(b.type)) put(statics, b.type).add(p[0], p[1], z, 0, big, 0, c);
+        if (!b.house && has(b.type)) { put(statics, b.type).add(p[0], p[1], z, 0, big, 0, c); if (logos[b.owner]) { const [hw, hd] = E.spaceOf(b.type, b.level); const k = hw > 20 ? 2 : hw > 8 ? 1.4 : 1; post(p[0] - hw + 1.2 * k, p[1] - hd + k, z, c, logos[b.owner], k); } }
         if (t.sell && b.owner !== E.NPC) shops.push(Object.assign(base, t.mobile ? { door: [p[0], p[1] - 3.4 * big], open: true, out: [0, -1] } : { door: null, open: false, at: p }));
       }
       if (b.roof && b.house) for (const q of roofSpots(b)) put(statics, 'roof' + b.roof).add(q[0], q[1], z + b.house.height + 0.8, q[2], 1, 0, c);
       for (const u of b.units || []) { const q = local([u[1], u[2]]), zz = lift([u[1], u[2]]); put(statics, u[0]).add(q[0], q[1], zz, E.UNITS[u[0]].kind === 'solar' && b.pos[1] < 0 ? Math.PI : 0, 1, u[1] * 5e4 % 6, c); }
     }
     for (const d of world.depots || []) if (d.set) { const p = local(d.pos); if (Math.abs(p[0]) < 4000 && Math.abs(p[1]) < 4000) put(statics, 'depot').add(p[0], p[1], lift(d.pos), d.yaw, d.k, 0, hex(E.DEPOTS[d.n].color)); }
-    if (gl) cables(); follow(); if (sim.foot) doors(); if (map) map.triggerRepaint();
+    Decals.set('fest', plates); if (gl) cables(); follow(); if (sim.foot) doors(); if (map) map.triggerRepaint();
   }
   /** Sonnenfolger zeigen von Osten nach Westen immer zur Sonne, nachts nach vorn. */
   let clock = Date.now(), turned = 0;
@@ -174,7 +179,7 @@ const Life = (() => {
     const lng = anchor.c.lng, lat = anchor.c.lat, h = (((clock % E.DAY_MS) / E.DAY_MS * 24 + lng / 15 + 24) % 24 - 12) / 12 * Math.PI, a = E.sunAt([lng, lat], clock) > 0 ? Math.max(-1.3, Math.min(1.3, h)) : 0, yaw = lat < 0 ? Math.PI + a : -a;
     for (let i = 0; i < s.n; i++) s.d[i * STRIDE + 3] = yaw; s.dirty = true;
   }
-  function setWorld(w, id) { world = w; my = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; }); place(); }
+  function setWorld(w, id) { world = w; my = id; colors = {}; logos = {}; w.players.forEach((p) => { colors[p.id] = p.color; logos[p.id] = p.logo; }); place(); }
 
   // ---------- Straßennetz aus den Kartendaten ----------
   let sig = '', full = false;
@@ -215,13 +220,14 @@ const Life = (() => {
     return best;
   }
   function doors() {
-    const F = put(statics, 'front'); F.n = doorLights.n = 0; F.dirty = doorLights.dirty = true;
+    const F = put(statics, 'front'), P = []; F.n = doorLights.n = 0; F.dirty = doorLights.dirty = true;
     for (const s of shops) {
       s.road = sim.nearest(s.at || s.door); if (!s.road) continue;
-      if (s.b.house) { const w = wall(s.b.house.ring, s.road.p); if (!w) continue; const k = clamp(w.len / 7, 0.7, 1.5); s.out = w.o; s.door = [w.m[0] + w.o[0] * 0.5, w.m[1] + w.o[1] * 0.5]; F.add(w.m[0] + w.o[0] * 0.45, w.m[1] + w.o[1] * 0.45, s.z, Math.atan2(-w.o[0], w.o[1]), k, 0, s.color); s.open = true; }
+      if (s.b.house) { const w = wall(s.b.house.ring, s.road.p); if (!w) continue; const k = clamp(w.len / 7, 0.7, 1.5); s.out = w.o; s.door = [w.m[0] + w.o[0] * 0.5, w.m[1] + w.o[1] * 0.5]; F.add(w.m[0] + w.o[0] * 0.45, w.m[1] + w.o[1] * 0.45, s.z, Math.atan2(-w.o[0], w.o[1]), k, 0, s.color); s.open = true; const logo = logos[s.b.owner]; if (logo) P.push([w.m[0] + w.o[0] * 0.95, w.m[1] + w.o[1] * 0.95, s.z + 5.2 * k, w.o[0], w.o[1], 1.2 * k, s.color, logo, 1]); }
       else if (!s.door) { s.door = [s.at[0], s.at[1] - 5]; s.out = [0, -1]; s.open = true; }
       s.road = sim.nearest(s.door) || s.road; if (s.b.my ? s.b.my.on : true) doorLights.add(s.door[0] + s.out[0] * 2, s.door[1] + s.out[1] * 2, s.z, 0, 1.25, 0, s.color);
     }
+    Decals.set('tuer', P);
   }
 
   // ---------- Menschen und Autos ----------
@@ -230,8 +236,8 @@ const Life = (() => {
   const dress = (o) => Object.assign({ yaw: Math.random() * 6, phase: Math.random() * 6, speed: rnd(1.25, 1.95), kind: Math.floor(Math.random() * Models.PEOPLE.length), top: any(TOPS), legs: any(LEGS), z: 0, off: rnd(-0.6, 0.6), path: null, l: null }, o);
   const vehicle = () => { const r = Math.random(), kind = r < 0.32 ? 'limousine' : r < 0.62 ? 'kompakt' : r < 0.82 ? 'suv' : r < 0.94 ? 'transporter' : 'taxi'; return { kind, L: LONG[kind] * SCALE, paint: kind === 'transporter' && Math.random() < 0.6 ? PAINT[0] : any(PAINT), z: 0 }; };
   function collect() {
-    for (const k in moving) moving[k].n = 0; const near = zoom > 17.2, mx = sim.mid[0], my = sim.mid[1], c = local(map.getCenter()), kc = SCALE * clamp(1 + (16.4 - zoom) * 0.5, 1, 1.7), kp = clamp(1.05 + (18.3 - zoom) * 0.28, 1.05, 1.75), dark = [0, 0, 0], white = [1, 1, 1];
-    Cargo.draw((x, y, z, yaw, color) => { const close = near && (x - c[0]) ** 2 + (y - c[1]) ** 2 < 20000; put(moving, close ? 'clkw' : 'dlkw').add(x, y, z, yaw, kc, 0, color); put(moving, 'lkwShadow').add(x, y, z, yaw, kc, 0, dark); if (Sky.state.night > 0.05) put(moving, 'beamLight').add(x, y, z, yaw, kc * 1.25, 0, dark); }, (x, y, z, yaw, phase, color, i) => { put(moving, 'p' + (i ? 3 : 0)).add(x, y, z, yaw, kp * 1.05, phase % TAU, color, LEGS[0]); put(moving, 'manShadow').add(x, y, z, 0, kp, 0, dark); }, (x, y, z, yaw) => put(moving, 'crate').add(x, y, z, yaw, 1, 0, white));
+    const L = []; for (const k in moving) moving[k].n = 0; const near = zoom > 17.2, mx = sim.mid[0], my = sim.mid[1], c = local(map.getCenter()), kc = SCALE * clamp(1 + (16.4 - zoom) * 0.5, 1, 1.7), kp = clamp(1.05 + (18.3 - zoom) * 0.28, 1.05, 1.75), dark = [0, 0, 0], white = [1, 1, 1];
+    Cargo.draw((x, y, z, yaw, color, logo) => { if (logo) { const s = Math.sin(yaw), o = Math.cos(yaw); for (const e of [-1, 1]) { const a = e * 1.29, b = -1.15; L.push([x + (a * o - b * s) * kc, y + (a * s + b * o) * kc, z + 2.52 * kc, o * e, s * e, 0.7 * kc, color, logo, 0]); } } const close = near && (x - c[0]) ** 2 + (y - c[1]) ** 2 < 20000; put(moving, close ? 'clkw' : 'dlkw').add(x, y, z, yaw, kc, 0, color); put(moving, 'lkwShadow').add(x, y, z, yaw, kc, 0, dark); if (Sky.state.night > 0.05) put(moving, 'beamLight').add(x, y, z, yaw, kc * 1.25, 0, dark); }, (x, y, z, yaw, phase, color, i) => { put(moving, 'p' + (i ? 3 : 0)).add(x, y, z, yaw, kp * 1.05, phase % TAU, color, LEGS[0]); put(moving, 'manShadow').add(x, y, z, 0, kp, 0, dark); }, (x, y, z, yaw) => put(moving, 'crate').add(x, y, z, yaw, 1, 0, white)); Decals.set('lkw', L);
     for (const o of sim.cars) { if (o.job) continue; const close = near && (o.x - c[0]) ** 2 + (o.y - c[1]) ** 2 < 12000; put(moving, (close ? 'c' : 'd') + o.kind).add(o.x, o.y, o.z, o.yaw, kc, 0, o.paint); put(moving, 'carShadow').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); if (Sky.state.night > 0.05) put(moving, 'beamLight').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); }
     if (zoom >= PEOPLEZ) for (const w of sim.walkers) if (!w.hidden) { const close = near && (w.x - c[0]) ** 2 + (w.y - c[1]) ** 2 < 5000, k = w.kind; put(moving, (close ? 'p' : 'q') + k).add(w.x, w.y, w.z, w.yaw, kp, w.moving ? w.phase + 0.01 : 0, w.top, w.legs); put(moving, 'manShadow').add(w.x, w.y, w.z, 0, kp, 0, dark); }
   }

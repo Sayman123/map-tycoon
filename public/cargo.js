@@ -4,7 +4,7 @@
 'use strict';
 const Cargo = (() => {
   const E = Engine, { hex } = Models, HGV = { L: 8.3, W: 1.3, kind: 'lkw' }, at = (l, s) => Traffic.at(l, s, [0, 0, 0, 0]);
-  let map, act = null, world = null, me = null, ships = [], stamp = 0, colors = {};
+  let map, act = null, world = null, me = null, ships = [], stamp = 0, colors = {}, logos = {};
   const tiles = new Map(), trucks = new Map(), asked = new Set(); let nets = [];
 
   // ---------- Kartenteile merken ----------
@@ -79,6 +79,14 @@ const Cargo = (() => {
     }
   }
 
+  /** Rivalen eröffnen nur in echten Geschäftshäusern. Der Spielserver plant, die Karte sucht das Haus. */
+  let plan0 = null, tries = 0;
+  async function rival(p) {
+    if (!p || looking || !Life.anchor || !act || !tiles.has(tileOf(p.near)) || map.isMoving()) return; if (plan0 !== p.id) { plan0 = p.id; tries = 0; }
+    const l = GameMap.freeShops(p.near, 1.1); if (l === null) return; let r = { none: true }; if (l.length) { const h = l[Math.min(l.length - 1, Math.floor(Math.random() * 6))]; r = { pos: h.pos, house: h.house }; } else if (tries++ < 4) return;
+    looking = true; try { await act('rivalSpot', Object.assign({ id: p.id }, r)); } finally { looking = false; }
+  }
+
   // ---------- Wege ----------
   /** Straßennetz rund um zwei Punkte, wird für weitere Lieferungen wiederverwendet. */
   function net(a, b) {
@@ -101,7 +109,7 @@ const Cargo = (() => {
   const now = () => stamp + (performance.now() - read.at || 0);
   function setShips(list, time) {
     ships = list; stamp = time; read.at = performance.now(); const live = new Set();
-    for (const s of list) { if (!s.road) continue; live.add(s.id); let t = trucks.get(s.id); if (!t) { const d = (world.depots || []).find((x) => x.id === s.depot); trucks.set(s.id, t = { id: s.id, mode: 'los', s: -1, car: null, hold: 0, color: hex(s.own || !d ? colors[s.owner] || '#d93a26' : E.DEPOTS[d.n].color), z: 0 }); } t.ship = s; }
+    for (const s of list) { if (!s.road) continue; live.add(s.id); let t = trucks.get(s.id); if (!t) { const d = (world.depots || []).find((x) => x.id === s.depot); trucks.set(s.id, t = { id: s.id, mode: 'los', s: -1, car: null, hold: 0, color: hex(s.own || !d ? colors[s.owner] || '#d93a26' : E.DEPOTS[d.n].color), logo: s.own || !d ? logos[s.owner] : 'warehouse', z: 0 }); } t.ship = s; }
     for (const t of trucks.values()) if (!live.has(t.id) && !t.done) { t.done = true; if (t.mode === 'los' || t.mode === 'hof') { drop(t); if (!t.way) trucks.delete(t.id); } }
   }
   function drop(t) { const S = Life.sim; if (t.car) { const c = t.car; t.car = null; if (!c.there) { c.dead = true; const i = S.cars.indexOf(c); if (i >= 0) { S.cars.splice(i, 1); S.drop(c); } } } const i = S.parked.indexOf(t.stand); if (i >= 0) S.parked.splice(i, 1); t.stand = null; }
@@ -168,7 +176,7 @@ const Cargo = (() => {
       }
     }
   }
-  function draw(add, man, box) { for (const t of trucks.values()) if (t.x !== undefined && t.way) { t.z += (Life.height(t.x, t.y) - t.z) * 0.2; add(t.x, t.y, t.z, t.yaw, t.color); crew(t, man, box); } }
+  function draw(add, man, box) { for (const t of trucks.values()) if (t.x !== undefined && t.way) { t.z += (Life.height(t.x, t.y) - t.z) * 0.2; add(t.x, t.y, t.z, t.yaw, t.color, t.logo); crew(t, man, box); } }
   const where = (id) => { const t = trucks.get(id); return t && t.way && t.x !== undefined && Life.anchor ? Life.lngLat(t.x, t.y) : null; };
   /** Der Weg, der noch vor dem LKW liegt, vom Ziel zum LKW. [] = schon da, null = kein Straßenweg bekannt. */
   const trail = (id) => {
@@ -184,7 +192,7 @@ const Cargo = (() => {
     const part = Math.max(0, t.s) / t.way.len; return { text: t.s <= 0 ? 'wird beladen' : 'unterwegs', left: (t.way.len - Math.max(0, t.s)) / 7 + UNLOAD + (t.s <= 0 ? LOAD - Math.min(LOAD, t.age || 0) : 0), part };
   }
 
-  function setWorld(w, id) { world = w; me = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; }); }
+  function setWorld(w, id) { world = w; me = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; logos[p.id] = p.logo; }); }
   function start(m) { map = m; let news = true; map.on('data', (e) => { if (e.sourceId === 'osm' && e.tile) news = true; }); map.on('moveend', () => { news = true; }); setInterval(() => { if (map.isMoving()) return; if (news && map.isSourceLoaded('osm')) { news = false; read(); } settle(); }, 700); }
-  return { ground, roads, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
+  return { ground, rival, roads, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
 })();

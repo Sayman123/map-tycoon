@@ -14,7 +14,7 @@
 
 <header id="top">
   <div class="money"><strong id="cash">0 €</strong><span id="flow"></span></div>
-  <div class="firm"><i id="flag"></i><span id="firm"></span><small id="clock"></small></div>
+  <button class="firm" id="firmBtn" type="button" aria-label="Dein Konzern"><i id="flag"></i><span id="firm"></span><small id="clock"></small></button>
   <form id="search" role="search"><label class="vh" for="q">Stadt suchen</label><input id="q" type="search" placeholder="Stadt suchen" autocomplete="off"><ul id="hits"></ul></form>
   <button id="goal" type="button" hidden></button>
 </header>
@@ -24,6 +24,7 @@
 <section id="placer" hidden></section>
 <div id="tip" hidden></div>
 <div id="legend" hidden></div>
+<div id="party" hidden role="dialog" aria-label="Aufstieg"></div>
 <div id="toasts" role="status"></div>
 
 <main id="start">
@@ -42,6 +43,7 @@
     <label for="name">Name deiner Firma</label>
     <input id="name" maxlength="20" autocomplete="off" required minlength="2">
     <fieldset><legend>Firmenfarbe</legend><div id="colors"></div></fieldset>
+    <fieldset><legend>Logo</legend><div id="logos" class="logos"></div></fieldset>
     <button class="go" id="joinBtn">Firma gründen</button>
     <p id="joinErr" role="alert"></p>
     <details id="codeBox"><summary>Ich habe schon einen Spielcode</summary><label for="code">Spielcode</label><div class="line"><input id="code" autocomplete="off"><button type="button" id="codeBtn">Weiterspielen</button></div></details>
@@ -54,6 +56,7 @@
 <script>setTimeout(function(){var p=document.querySelector('#loading p');if(p)p.textContent='Das dauert gerade länger. Vielleicht ist dein PC mit anderen Programmen ausgelastet. Lass das Fenster einfach offen.'},12000)</script>
 <script src="geodata.js"></script>
 <script src="icons.js"></script>
+<script src="concern.js"></script>
 <script src="engine.js"></script>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="kinds.js"></script>
@@ -64,6 +67,7 @@
 <script src="sky.js"></script>
 <script src="facade.js"></script>
 <script src="power.js"></script>
+<script src="decals.js"></script>
 <script src="life.js"></script>
 <script src="plan.js"></script>
 <script src="map.js"></script>

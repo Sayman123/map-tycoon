@@ -1,12 +1,11 @@
 {
-  "version": "0.9.0",
-  "file": "game-0.9.0.json.gz",
-  "size": 1533054,
-  "sha256": "ebde888f4aa63cf6763afebbd33b23cc8c48bc856d4b17f5c574f417de64592b",
+  "version": "0.10.0",
+  "file": "game-0.10.0.json.gz",
+  "size": 1558932,
+  "sha256": "9fcf27b0309fafba0c0d0692a9a798018d04e9e2698d1a9c6d45d65ab00a4dc7",
   "notes": [
-    "Vorschau beim Bauen: Das Gebäude folgt der Maus. Grüne Felder sind frei, auf roten steht schon etwas",
-    "Gebäude, Solarpanels, Windräder und Masten können sich nicht mehr überlappen",
-    "Läuft flüssiger: weniger Arbeit für die Grafikkarte, und das Spiel passt sich schneller an deinen PC an",
-    "Unter „Mehr“ siehst du, mit wie vielen Bildern pro Sekunde das Spiel läuft"
+    "Karriere: Arbeite dich vom Straßenverkäufer zum Weltkonzern hoch, jeder Rang schaltet neue Gebäude frei",
+    "Rivalen: Sechs Firmen eröffnen in deiner Nähe und unterbieten dich, du kannst sie verdrängen oder aufkaufen",
+    "Deine Marke: Name, Farbe und Logo stehen auf Läden, Schildern und LKW, Werbung bringt mehr Kunden"
   ]
 }

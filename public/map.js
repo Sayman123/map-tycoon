@@ -112,8 +112,8 @@ const GameMap = (() => {
   function setWorld(w, myId) {
     world = w; me = myId; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; });
     feed('firms', fc(w.buildings.map((b) => {
-      const own = b.owner === me, npc = b.owner === E.NPC, c = npc ? KIND.gewerbe : colors[b.owner];
-      return { type: 'Feature', properties: { id: b.id, n: b.name, k: own ? 3 : npc ? 1 : 2, s0: own ? 0.75 : npc ? 0.32 : 0.5, s1: own ? 0.95 : npc ? 0.6 : 0.8, icon: (b.sale && !own ? 'sale|' : 'pin|') + E.TYPES[b.type].icon + '|' + c }, geometry: { type: 'Point', coordinates: b.pos } };
+      const own = b.owner === me, npc = b.owner === E.NPC, foe = E.RIVALS[b.owner], c = npc ? KIND.gewerbe : colors[b.owner];
+      return { type: 'Feature', properties: { id: b.id, n: b.name, k: own ? 3 : npc ? 1 : 2, s0: own ? 0.75 : npc || foe ? 0.32 : 0.5, s1: own ? 0.95 : npc ? 0.6 : 0.8, icon: (b.sale && !own ? 'sale|' : 'pin|') + (foe ? foe.logo : E.TYPES[b.type].icon) + '|' + c }, geometry: { type: 'Point', coordinates: b.pos } };
     })));
     feed('models', fc(w.buildings.flatMap((b) => { const c = b.owner === E.NPC ? KIND.gewerbe : colors[b.owner]; return b.house ? [house(b.house, c)] : []; })));
     feed('depots', fc((w.depots || []).filter((d) => d.set).map((d) => ({ type: 'Feature', properties: { id: d.id, n: E.DEPOTS[d.n].name, icon: 'pin|warehouse|' + E.DEPOTS[d.n].color }, geometry: { type: 'Point', coordinates: d.pos } }))));
@@ -216,9 +216,18 @@ const GameMap = (() => {
   /** Haus unter dem Mauszeiger, samt Art, für die Spielregeln verpackt. */
   function knownHouse(point) {
     if (!kindsOn) return null; const f = map.queryRenderedFeatures(point, { layers: ['shops', 'kinds'] })[0]; if (!f) return null; const [x, y, i] = f.properties.id.split('/'); let h = (parts.get(x + '/' + y) || [])[i]; if (!h) return null; h = h.twin || h;
+    return wrap(h);
+  }
+  function wrap(h) {
     let ring = h.ring; if (ring.length > 80) { const k = Math.ceil(ring.length / 78); ring = ring.filter((_, n) => n % k === 0); ring.push(ring[0]); }
     const raw = { ring, height: h.height, art: h.art, firma: h.firma, label: h.label };
     try { const fp = E.footprint(raw, h.pos); return fp && { pos: h.pos, house: raw, size: fp.size, area: fp.area, height: fp.height, ring: fp.ring, art: h.art, firma: h.firma, label: h.label }; } catch (e) { return null; }
+  }
+
+  /** Freie Geschäftshäuser im Umkreis (km), das nächste zuerst, mit etwas Abstand. null, solange die Karte dort noch nicht gelesen ist. */
+  function freeShops(pos, km) {
+    if (!shown.length) return null; const saved = new Map((world.houses || []).map((h) => [Math.round(h.pos[0] * 2e4) + ',' + Math.round(h.pos[1] * 2e4), h]));
+    return shown.flatMap((k) => parts.get(k) || []).filter((h) => h.pos && !h.twin && h.art === 'gewerbe' && h.area > 90 && h.area < 2500 && h.height < 40).map((h) => [E.distKm(h.pos, pos), h]).filter(([d, h]) => d > 0.07 && d < km && kindOf(h, saved) === 'gewerbe').sort((a, b) => a[0] - b[0]).slice(0, 12).map(([, h]) => wrap(h)).filter(Boolean);
   }
 
   /** Grundriss des angeklickten echten Gebäudes, vereinfacht auf höchstens 80 Punkte. */
@@ -283,5 +292,5 @@ const GameMap = (() => {
     if (on && !map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>' });
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.2 } : null);
   }
-  return { housesNear, get houseRev() { return houseRev; }, KIND, kinds, under, reach, get kindsOn() { return kindsOn; }, init, range, setWorld, setShips, reroute, pop, ghost, fly, idle, terrain, get map() { return map; } };
+  return { housesNear, freeShops, get houseRev() { return houseRev; }, KIND, kinds, under, reach, get kindsOn() { return kindsOn; }, init, range, setWorld, setShips, reroute, pop, ghost, fly, idle, terrain, get map() { return map; } };
 })();

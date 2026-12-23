@@ -4,7 +4,8 @@ const E = require('../public/engine.js');
 let seed = 7; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const T0 = Date.UTC(2026, 5, 21, 0, 0, 0), BERLIN = [13.405, 52.52], MUC = [11.575, 48.137];
 const fresh = () => E.create(T0, { random });
-const player = (w, name) => E.join(w, { name, color: '#e8442e' }).id;
+/** Spieler auf dem höchsten Rang, damit jeder Test alles bauen darf. */
+const player = (w, name) => { const p = E.join(w, { name, color: '#e8442e' }); p.rank = E.RANKS.length - 1; p.fame = 0; return p.id; };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 const no = (r, re) => { assert.equal(r.ok, false); assert.match(r.error, re); };
 const run = (w, min) => { for (let i = 0; i < min * 60; i++) E.tick(w, w.now + 1000); };
@@ -188,4 +189,43 @@ test('Gebäude überlappen nicht: Firmen, Anlagen, Masten und Großlager halten 
   assert.match(E.taken(w, 'lager', m(50, 30)), /Firma/); assert.equal(E.taken(w, 'lager', m(56, 0)), ''); assert.match(E.taken(w, 'brunnen', [10.002, 50]), /Solarpanels/); assert.match(E.taken(w, 'brunnen', [10.003, 50]), /Strommast/);
   assert.match(E.taken(w, 'brunnen', m(20, 221 + 20)), /Großlager/); assert.equal(E.taken(w, 'brunnen', m(33, 221 + 33)), ''); assert.equal(E.taken(w, 'brunnen', [10.01, 50]), '');      // Häuser prüft die Karte
   for (const k in E.TYPES) if (!(E.TYPES[k].sell && !E.TYPES[k].mobile) && !E.TYPES[k].rent) assert.ok(E.SPACE[k], k + ' ohne Maße'); for (const k in E.UNITS) assert.ok(E.SPACE[k], k);
+});
+
+const beginner = (w, name) => E.join(w, { name, color: '#e8442e' }).id;
+test('Karriere: Ränge sperren Gebäude, steigen auf und gehen nicht verloren', () => {
+  const w = fresh(), p = beginner(w, 'Anna'), P = w.players[p]; ok(E.command(w, p, 'start', { type: 'eiswagen', pos: BERLIN })); P.cash = 1200; P.goal = 99;
+  no(E.command(w, p, 'build', { type: 'kiosk', ...findKind(BERLIN, 'leer') }), /erst ab dem Rang Kleinunternehmer/);
+  ok(E.command(w, p, 'build', { type: 'brunnen', pos: [12.2, 53.3] })); run(w, 1); assert.equal(P.rank, 0); P.cash += 3000; run(w, 1); assert.equal(P.rank, 1); assert.ok(w.events.some((e) => e.kind === 'rang'));
+  ok(E.command(w, p, 'build', { type: 'kiosk', ...findKind(BERLIN, 'leer') })); P.cash = 0; run(w, 1); assert.equal(P.rank, 1);
+  for (const t of [...Object.keys(E.TYPES), ...Object.keys(E.UNITS)]) assert.ok(E.RANKS.some((r) => r.open.includes(t)), t + ' ist keinem Rang zugeordnet');
+});
+test('Karriere: Ein alter Spielstand behält, was er schon benutzt', () => {
+  const w = fresh(), p = player(w, 'Anna'), P = w.players[p]; P.starter = false; P.cash = 1e5; ok(E.command(w, p, 'build', { type: 'stahlwerk', pos: [12.2, 53.3] })); P.cash = 100;
+  for (const k of ['rank', 'fame', 'ads', 'logo', 'plan']) delete P[k]; delete w.rivals; const o = E.attach(JSON.parse(JSON.stringify(w)), { random }); run(o, 1);
+  const q = o.players[p]; assert.equal(q.rank, 0); assert.ok(E.allowed(q, 'stahlwerk')); assert.ok(!E.allowed(q, 'moebelfabrik')); assert.ok(E.view(o, p).concern.steps.length);
+});
+/** Ein Geschäftshaus, wie es die Karte meldet. */
+const trade = (at, n) => { const pos = [at[0] + 0.003 + n * 0.0011, at[1]]; return { pos, house: Object.assign(box(...pos), { art: 'gewerbe' }) }; };
+test('Rivalen eröffnen, drücken Umsatz, passen Preise an und lassen sich aufkaufen', () => {
+  const w = fresh(), p = player(w, 'Anna'), P = w.players[p]; P.starter = false; P.cash = 1e6; P.goal = 99;
+  const { id } = ok(E.command(w, p, 'build', { type: 'kiosk', ...findKind(BERLIN, 'leer') })); ok(E.command(w, p, 'hire', { id, who: 'all' })); w.buildings[id].auto = 'alles';
+  let n = 0; const list = []; for (let i = 0; i < 60 && list.length < 4; i++) { run(w, 1); if (P.plan) { const q = P.plan; assert.ok(E.RIVALS[q.rival]); no(E.command(w, p, 'rivalSpot', { id: 'x', ...trade(BERLIN, n) }), /nicht mehr geplant/); const r = E.command(w, p, 'rivalSpot', { id: q.id, ...trade(BERLIN, n++) }); if (r.ok) list.push(r.id); } }
+  assert.equal(list.length, 4); const b = w.buildings[list[0]]; assert.ok(E.isRival(b.owner)); assert.ok(E.view(w, p).world.players.some((q) => q.id === b.owner && q.npc));
+  run(w, 8); assert.ok(w.buildings[list[0]].price < 1, 'unterbietet nicht'); const before = w.players[p].earned; run(w, 5); const pressed = w.players[p].earned - before;
+  no(E.command(w, p, 'demolish', { id: list[0] }), /gehört dir nicht/); const c = P.cash; ok(E.command(w, p, 'buyBranch', { id: list[0] })); assert.equal(w.buildings[list[0]].owner, p); assert.ok(P.cash < c); no(E.command(w, p, 'buyBranch', { id: list[0] }), /nicht mehr/);
+  for (const x of list.slice(1)) if (w.buildings[x]) ok(E.command(w, p, 'buyBranch', { id: x })); for (const x of list) if (w.buildings[x]) w.buildings[x].on = false;
+  assert.ok(pressed > 0);
+});
+test('Rivalen: Übernahme der ganzen Firma, danach kommt sie nicht wieder', () => {
+  const w = fresh(), p = player(w, 'Anna'), P = w.players[p]; P.starter = false; P.cash = 1e7; P.goal = 99; ok(E.command(w, p, 'build', { type: 'kiosk', ...findKind(BERLIN, 'leer') }));
+  let n = 0; for (let i = 0; i < 200; i++) { run(w, 1); if (P.plan) { if (P.plan.rival === 'r1') E.command(w, p, 'rivalSpot', { id: P.plan.id, ...trade(BERLIN, n++) }); else E.command(w, p, 'rivalSpot', { id: P.plan.id, none: true }); } if (w.byOwner.get('r1') && w.byOwner.get('r1').length > 1) break; }
+  P.rank = 4; no(E.command(w, p, 'takeOver', { id: 'r1' }), /Großunternehmer/); P.rank = 8; const r = ok(E.command(w, p, 'takeOver', { id: 'r1' })); assert.ok(r.n >= 2); assert.equal((w.byOwner.get('r1') || []).length, 0);
+  no(E.command(w, p, 'takeOver', { id: 'r1' }), /nicht mehr/); no(E.command(w, p, 'takeOver', { id: '__proto__' }), /nicht mehr/); for (let i = 0; i < 40; i++) { run(w, 1); if (P.plan) { assert.notEqual(P.plan.rival, 'r1'); delete P.plan; } }
+});
+test('Marke: Name, Logo, Farbe und Werbung', () => {
+  const w = fresh(), p = player(w, 'Anna'), P = w.players[p]; player(w, 'Ben'); ok(E.command(w, p, 'start', { type: 'eiswagen', pos: BERLIN })); const id = w.byOwner.get(p)[0].id; P.cash = 1e5; P.goal = 99;
+  ok(E.command(w, p, 'brand', { name: 'Eisbär & Co', color: '#2f5fc4', logo: 'panda' })); assert.equal(E.view(w, p).world.players[0].logo, 'panda');
+  no(E.command(w, p, 'brand', { name: 'ben' }), /schon/); no(E.command(w, p, 'brand', { name: 'Nordmarkt' }), /schon/); no(E.command(w, p, 'brand', { logo: '<b>' }), /Logo/); no(E.command(w, p, 'brand', { color: 'red' }), /Farbe/);
+  const f = P.fame; ok(E.command(w, p, 'advert', { k: 'flyer', id })); assert.ok(P.fame > f); no(E.command(w, p, 'advert', { k: 'flyer', id }), /läuft hier schon/); no(E.command(w, p, 'advert', { k: 'constructor', id }), /gibt es nicht/); ok(E.command(w, p, 'advert', { k: 'tv' }));
+  run(w, 16); assert.equal(P.ads.length, 0); P.rank = 0; no(E.command(w, p, 'advert', { k: 'tv' }), /erst ab dem Rang/);
 });

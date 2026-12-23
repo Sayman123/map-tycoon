@@ -19,6 +19,8 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 - `server.js`: Mehrspieler-Server ohne weitere Pakete. Rechnet alles selbst, der Browser schickt nur Befehle.
 - `app/`: Desktop-App und Icon. Bauen mit `tools/build-app.mjs` und `tools/installer.nsi`.
 - `test/`: Tests der Spielregeln, Start mit `npm test`.
+- `public/concern.js`: Karriere (Ränge), Marke und Rivalen, hängt sich in `engine.js` ein. Rivalen plant der Spielserver, das passende Geschäftshaus sucht die Karte (`Cargo.rival`, Befehl `rivalSpot`).
+- `public/decals.js`: runde Firmenlogos an Läden, Schildern und LKW
 
 ## Quellen
 Straßen und Gebäude: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles, Daten von OpenStreetMap. Länder und Städte: Natural Earth (gemeinfrei). Kartenprogramm: MapLibre GL JS. Symbole: Lucide. Schrift: Rubik.

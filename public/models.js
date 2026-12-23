@@ -254,6 +254,8 @@ const Models = (() => {
     const m = new Mesh(), n = 14, R = [[0, 0.75], [0.25, 0.42], [0.6, 0.12], [1, 0]]; for (let j = 0; j < 3; j++) for (let i = 0; i < n; i++) for (const [ux, uy, uz] of [[1, 1, 0], [1, 0.35, 0.9]]) { const p = (k, t) => { const c = Math.cos(t / n * TAU) * R[k][0], s = Math.sin(t / n * TAU) * R[k][0]; return [c * ux, s * uy, s * uz, 0, 0, 1, -7, R[k][1], 0, 0]; }, a = p(j, i), b = p(j + 1, i), c = p(j + 1, i + 1), d = p(j, i + 1); m.v.push(...a, ...b, ...c, ...a, ...c, ...d); }
     const c = new Mesh().ball(0, 0, 0, 0.13, '#ffffff', 8).v; for (let i = 0; i < c.length; i += 10) { c[i + 6] = -8; m.v.push(...c.slice(i, i + 10)); } return m;
   }
+  /** Mast für das Firmenschild. Das runde Logo kommt aus decals.js auf 3,55 m Höhe. */
+  function sign() { return new Mesh().cyl('z', 0, 0, 0, 0.3, 0.26, 0.14, '#8d989e', 14).cyl('z', 0, 0, 0.14, 0.08, 0.07, 2.7, '#dfe5e8', 12).cyl('y', 0, -0.07, 3.55, 0.78, 0.78, 0.14, '#ffffff', 28); }
   function front() {               // Ladenfront, schaut nach +y
     const m = new Mesh(); m.box(0, 0.08, 0, 5.4, 0.16, 3, '#fff8ec').box(-1.1, 0.18, 0.7, 2.6, 0.08, 1.8, '#a9dcec').box(1.5, 0.18, 0, 1.2, 0.08, 2.4, '#7a4a3a').box(0, 0.25, 3.1, 5.8, 0.3, 0.9, 'T').box(0, 0.42, 3.4, 3.6, 0.05, 0.3, '#ffffff');
     m.lean(0.2, 3, -0.42, (q) => { for (let i = 0; i < 10; i++) q.box(-2.61 + i * 0.58, 1.0, 2.95, 0.58, 1.7, 0.06, i % 2 ? '#ffffff' : 'T'); });
@@ -305,5 +307,5 @@ const Models = (() => {
     return pictures[id] = out.toDataURL();
   }
 
-  return { roof1: () => roofPanel('#24508f', '#8fb0d8'), roof2: () => roofPanel('#141c33', '#4c5b86'), lamp, light, beam, UNITS, picture, hex, shadow, Mesh, iceTruck, person, PEOPLE, car, CARS, lorry, crate, mast, spark, depot, vault, bush, leafTree, loft, storage, well, front };
+  return { roof1: () => roofPanel('#24508f', '#8fb0d8'), roof2: () => roofPanel('#141c33', '#4c5b86'), lamp, light, beam, UNITS, picture, hex, shadow, Mesh, iceTruck, person, PEOPLE, car, CARS, lorry, crate, mast, spark, depot, vault, bush, leafTree, loft, storage, well, front, sign };
 })();

@@ -22,9 +22,10 @@
   let game, S = null, world = { buildings: [], players: [] }, byId = new Map(), ui = { view: null }, placing = null, seenChat = 0, booted = false;
 
   function toast(text, kind) {
+    if (kind === 'rang' && booted && S) return;                 // dafür gibt es die große Feier
     const d = document.createElement('div'); d.textContent = text; if (kind) d.className = kind;
     $('toasts').append(d); while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
-    setTimeout(() => d.remove(), kind === 'ziel' ? 8000 : 4500);
+    setTimeout(() => d.remove(), kind === 'ziel' || kind === 'rivale' ? 8000 : 4500);
   }
 
   // ---------- Verbindung ----------
@@ -74,20 +75,21 @@
 
   // ---------- Daten ----------
   function onView(v) {
-    const first = !S; S = v; S.at = Date.now();
+    const first = !S, rank = S && S.me.rank; S = v; S.at = Date.now();
     if (v.world) { world = v.world; byId = new Map(world.buildings.map((b) => [b.id, b])); }
     for (const m of v.mine) { const b = byId.get(m.id); if (b) b.my = m; }
     Life.now = v.now; if (booted) { if (v.world) GameMap.setWorld(world, v.me.id); GameMap.setShips(v.shipments, v.now); }
-    if (first) enter();
+    if (booted) Cargo.rival(v.me.plan); if (first) enter(); else if (v.me.rank > rank) party(v.me.rank);
     render();
   }
+  const locked = (k) => (E.allowed(S.me, k) ? '' : E.RANKS[E.rankFor(k)].name);
   const player = (id) => world.players.find((p) => p.id === id) || { name: 'Unbekannt', color: '#52697a' };
   const mine = () => world.buildings.filter((b) => b.owner === S.me.id && b.my);
   const full = (b) => Object.assign({}, b, b.my);          // Form, die die Spielregeln erwarten
   const ownerColor = (b) => (b.owner === NPC ? '#6d7f8a' : player(b.owner).color);
 
   // ---------- Anzeige ----------
-  const BAR = [['build', 'hammer', 'Bauen'], ['firms', 'store', 'Firmen'], ['market', 'coins', 'Markt'], ['rank', 'users', 'Mitspieler'], ['more', 'settings', 'Mehr']];
+  const BAR = [['build', 'hammer', 'Bauen'], ['firms', 'store', 'Firmen'], ['market', 'coins', 'Markt'], ['concern', 'briefcase', 'Konzern'], ['rank', 'users', 'Mitspieler'], ['more', 'settings', 'Mehr']];
   /** Gleicht vorhandenes HTML an, statt es zu ersetzen. So bleiben Eingaben und Fokus erhalten. */
   function morph(a, b) {
     for (let i = 0; i < b.childNodes.length; i++) {
@@ -112,12 +114,12 @@
     if (!S) return;
     const flow = mine().reduce((s, b) => s + b.my.rev - b.my.exp, 0);
     $('cash').textContent = eur(Math.floor(S.me.cash)); $('flow').textContent = signed(flow) + ' pro Minute'; $('flow').className = flow < 0 ? 'neg' : '';
-    $('flag').style.background = S.me.color; $('firm').textContent = S.me.name;
+    paint($('flag'), icon(S.me.logo || 'store'), 'logo' + S.me.logo); $('flag').style.background = S.me.color; $('firm').textContent = S.me.name;
     const lng = booted ? GameMap.map.getCenter().lng : 0, h = (((S.now % E.DAY_MS) / E.DAY_MS * 24 + lng / 15) % 24 + 24) % 24;
     const at = booted ? GameMap.map.getCenter().toArray() : [0, 0], w = E.weather(at, S.now), dark = E.sunHeight(at, S.now) < -0.05;
     paint($('clock'), icon(SKY[w.kind] || (w.kind === 'klar' ? (dark ? 'moon' : 'sun') : dark ? 'cloud-moon' : 'cloud-sun')) + ' ' + String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0') + ' Uhr, ' + w.name, 'clock');
-    const g = S.me.goal; $('goal').hidden = !g || !!S.me.starter;
-    if (g) $('goal').innerHTML = '<b>Ziel ' + g.nr + ' von ' + g.of + ', Belohnung ' + eur(g.reward) + '</b>' + esc(g.text);
+    const g = S.me.goal, R = E.RANKS[S.me.rank + 1], open = R && S.concern.steps.filter(([, a, b]) => a < b)[0]; $('goal').hidden = (!g && !open) || !!S.me.starter; $('goal').dataset.v = g ? 'build' : 'concern';
+    if (g) $('goal').innerHTML = '<b>Ziel ' + g.nr + ' von ' + g.of + ', Belohnung ' + eur(g.reward) + '</b>' + esc(g.text); else if (open) $('goal').innerHTML = '<b>Nächster Rang: ' + R.name + '</b>' + esc(open[0]) + ': ' + (open[3] ? eur(open[1]) + ' von ' + eur(open[2]) : nf(open[1]) + ' von ' + nf(open[2]));
     if (ui.view === 'chat') seenChat = S.chat.length ? S.chat[S.chat.length - 1].t : 0;
     const news = { deals: S.deals.filter((d) => d.to === S.me.id).length, chat: S.chat.filter((c) => c.t > seenChat && c.from !== S.me.id).length };
     news.rank = news.deals + news.chat;
@@ -140,7 +142,7 @@
   const nearHub = () => { const c = booted ? GameMap.map.getCenter().toArray() : [0, 0]; return hubs().sort((a, b) => E.distKm(a.pos, c) - E.distKm(b.pos, c))[0]; };
   /** Karten für alle Solar- und Windanlagen. f = Speicher, dessen Bodenpreis gilt. */
   const unitCards = (f, by) => Object.keys(KINDS).map((kind) => '<h3>' + KINDS[kind] + '</h3>' + Object.entries(E.UNITS).filter(([, u]) => u.kind === kind).map(([k, u]) => {
-    const price = f ? E.unitCost(f, k) : Math.round(u.cost * 0.52), n = by && by[k] || 0;
+    const price = f ? E.unitCost(f, k) : Math.round(u.cost * 0.52), n = by && by[k] || 0, lock = locked(k); if (lock) return lockCard(k, u.name, lock);
     return '<button type="button" class="card unit ' + (S.me.cash < price ? 'poor' : '') + '" data-do="unitPick" data-k="' + k + '"><img src="' + Models.picture(k, S.me.color) + '" alt="" width="72" height="72"><b>' + u.name + '<small>Stufe ' + u.stage + (n ? ', ' + n + ' aufgestellt' : '') + '</small></b><span class="num">' + (f ? '' : 'ab ') + eur(price) + '</span><span class="sub">' + u.text + ' Bis zu ' + nf(u.rate, 2) + ' MWh pro Minute.</span></button>';
   }).join('')).join('');
   const upgrades = (b, f) => Object.entries(E.UNITS).filter(([k, u]) => u.next && b.units.some((x) => x[0] === k)).map(([k, u]) => {
@@ -172,7 +174,7 @@
     build() {
       const tab = ui.tab || 'Lebensmittel', real = (t) => (t.sell && !t.mobile) || t.rent;
       return head('Bauen') + '<div class="tabs" role="tablist">' + Object.entries(TABS).map(([g, [ic]]) => '<button type="button" role="tab" data-do="tab" data-v="' + g + '" aria-selected="' + (g === tab) + '">' + icon(ic) + g + '</button>').join('') + '</div>' +
-        '<p class="sub">' + TABS[tab][1] + '</p>' + (tab === 'Strom' ? unitCards(nearHub() && full(nearHub())) + '<h3>Speicher</h3>' : '') + Object.entries(TYPES).filter(([, t]) => t.group === tab).map(([k, t]) => card(k, t, t.cost, 'pick', real(t) ? 'Braucht ein echtes Haus.' : '')).join('') +
+        '<p class="sub">' + TABS[tab][1] + '</p>' + (tab === 'Strom' ? unitCards(nearHub() && full(nearHub())) + '<h3>Speicher</h3>' : '') + Object.entries(TYPES).filter(([, t]) => t.group === tab).sort(([a], [b]) => !!locked(a) - !!locked(b)).map(([k, t]) => card(k, t, t.cost, 'pick', real(t) ? 'Braucht ein echtes Haus.' : '')).join('') +
         (tab === 'Strom' ? hubList() : '');
     },
     house() {
@@ -181,7 +183,7 @@
       if (k.kind === 'gesperrt' && k.art === 'gewerbe') return head(k.label || 'Geschäftsgebäude', 'building-2', '#52697a') + size + '<p style="margin-top:10px">Hier arbeitet eine Firma, die gerade nicht verkauft. Schau später noch einmal vorbei oder nimm ein blaues Gebäude.</p>';
       if (k.kind === 'gesperrt') return head('Unverkäuflich', 'building-2', '#52697a') + size + '<p style="margin-top:10px">Dieses Gebäude gehört der Stadt oder ist zu bekannt. Das bekommst du nicht. Such dir ein anderes.</p>';
       if (k.buyer && k.buyer !== S.me.id) return head('Wird gerade verkauft', 'house', player(k.buyer).color) + size + '<p style="margin-top:10px">' + esc(player(k.buyer).name) + ' kauft hier die Bewohner raus.</p>';
-      const rent = Object.assign({}, k, { size: h.size }), rc = E.houseCost('mietshaus', rent, site), shops = Object.entries(TYPES).filter(([, t]) => t.sell && !t.mobile).sort(([a], [b]) => (b === ui.want) - (a === ui.want));
+      const rent = Object.assign({}, k, { size: h.size }), rc = E.houseCost('mietshaus', rent, site), shops = Object.entries(TYPES).filter(([, t]) => t.sell && !t.mobile).sort(([a], [b]) => (b === ui.want) - (a === ui.want) || !!locked(a) - !!locked(b));
       if (k.kind === 'gewerbe') return head(k.label || 'Geschäftsgebäude', k.firma ? TYPES[k.firma].icon : 'building-2', GameMap.KIND.gewerbe) + size + '<p class="sub">Hier wohnt niemand, du kannst sofort kaufen.</p>' +
         (k.firma ? '<h3>Laufende Firma übernehmen</h3>' + card(k.firma, TYPES[k.firma], E.houseCost(k.firma, rent, site), 'houseType', 'Personal und Ware sind schon da.') : '') + '<h3>' + (k.firma ? 'Oder etwas anderes eröffnen' : 'Laden eröffnen') + '</h3>' + shops.filter(([t]) => t !== k.firma).map(([t, T]) => card(t, T, E.houseCost(t, rent, site), 'houseType')).join('');
       return head(list.length ? 'Bewohntes Haus' : 'Leeres Haus', 'house', S.me.color) + size +
@@ -217,7 +219,7 @@
         '<h3>Deine Angebote</h3>' + (mineO.map((o) => '<div class="offer">' + icon(GOODS[o.good].icon) + '<b>' + nf(o.qty, 1) + ' ' + GOODS[o.good].name + '</b><button type="button" data-do="cancelOffer" data-id="' + o.id + '">Zurückziehen</button><span class="sub">' + eur(o.price) + ' pro ' + GOODS[o.good].unit + '</span></div>').join('') || '<p class="sub">Nichts. Verkaufen geht in deiner Firma: Ware antippen, dann „Am Markt anbieten“.</p>');
     },
     deals() {
-      const others = world.players.filter((p) => p.id !== S.me.id), l = mine(), goods = Object.entries(GOODS).filter(([k]) => k !== 'strom').map(([k, g]) => [k, g.name]);
+      const others = world.players.filter((p) => p.id !== S.me.id && !p.npc), l = mine(), goods = Object.entries(GOODS).filter(([k]) => k !== 'strom').map(([k, g]) => [k, g.name]);
       const side = (c, q, g) => [c ? eur(c) : '', q ? nf(q) + ' ' + GOODS[g].name : ''].filter(Boolean).join(' und ');
       const list = S.deals.map((d) => {
         const inb = d.to === S.me.id;
@@ -236,6 +238,7 @@
     chat() {
       return team('chat') + '<div id="msgs">' + (S.chat.map((c) => { const p = player(c.from); return '<p><b style="color:' + esc(p.color) + '">' + esc(p.name) + '</b>' + esc(c.text) + '</p>'; }).join('') || '<p class="sub">Noch keine Nachrichten.</p>') + '</div><div class="line"><input id="say" maxlength="200" aria-label="Nachricht" placeholder="Nachricht"><button type="button" class="go" data-do="say">Senden</button></div>';
     },
+    concern: () => Konzern.view(),
     more() {
       return head('Mehr') + (game.solo ? '<h3>Allein spielen</h3><p>Dein Spielstand liegt in diesem Browser. Wenn du wiederkommst, werden bis zu 8 Stunden nachgerechnet.</p>' + (ui.sure ? '<div class="box"><p>Wirklich alles löschen? Das lässt sich nicht rückgängig machen.</p><div class="line"><button type="button" class="go" data-do="reset">Löschen</button><button type="button" data-do="unsure">Behalten</button></div></div>' : '<div class="wrap"><button type="button" data-do="sure">Neu anfangen</button></div>') :
         '<h3>Dein Spielcode</h3><p>Mit diesem Code spielst du auf einem anderen Gerät weiter. Gib ihn niemandem, er ist dein Passwort.</p><div class="line"><input id="myCode" readonly value="' + esc(game.code) + '" aria-label="Spielcode"><button type="button" data-do="copy">Kopieren</button></div><h3>Freunde einladen</h3><p>' + (invite.length ? 'Sie geben diese Adresse in der App unter „Einer Welt beitreten“ ein oder öffnen sie im Browser: <b style="user-select:all">' + invite.map(esc).join('</b> oder <b style="user-select:all">') + '</b>. Das geht im gleichen WLAN, solange Map-Tycoon bei dir offen ist.' : 'Schick ihnen die Adresse dieser Welt.') + '</p><div class="wrap"><button type="button" data-do="logout">Abmelden</button></div>') +
@@ -245,7 +248,9 @@
   let terrainOn = false, invite = [];
   const desktop = window.desktop || null;
 
-  const card = (k, t, price, what, extra) => '<button type="button" class="card unit ' + (S.me.cash < price ? 'poor' : '') + '" data-do="' + what + '" data-t="' + k + '"><img src="' + Models.picture(k, S.me.color) + '" alt="" width="72" height="72"><b>' + t.name + '</b><span class="num">' + (what === 'pick' ? 'ab ' + eur(Math.round(price * 0.52)) : eur(price)) + '</span><span class="sub">' + esc(t.text) + (extra ? ' ' + extra : '') + '</span>' + flow(t) + '</button>';
+  /** Noch nicht freigeschaltet: zeigt, ab welchem Rang es das gibt. */
+  const lockCard = (k, name, rank) => '<button type="button" class="card unit locked" data-do="open" data-v="concern"><img src="' + Models.picture(k, '#9aa9b3') + '" alt="" width="72" height="72"><b>' + esc(name) + '</b><span class="num">' + icon('lock') + '</span><span class="sub">Ab Rang ' + esc(rank) + '</span></button>';
+  const card = (k, t, price, what, extra) => locked(k) ? lockCard(k, t.name, locked(k)) : '<button type="button" class="card unit ' + (S.me.cash < price ? 'poor' : '') + '" data-do="' + what + '" data-t="' + k + '"><img src="' + Models.picture(k, S.me.color) + '" alt="" width="72" height="72"><b>' + t.name + '</b><span class="num">' + (what === 'pick' ? 'ab ' + eur(Math.round(price * 0.52)) : eur(price)) + '</span><span class="sub">' + esc(t.text) + (extra ? ' ' + extra : '') + '</span>' + flow(t) + '</button>';
   /** Kurz und ohne Sätze: was eine Firma braucht, was sie bringt und wie viele Leute dort arbeiten. */
   const flow = (t) => {
     const chip = (g, n) => '<i title="' + GOODS[g].name + '">' + icon(GOODS[g].icon) + (n ? nf(n, 1) : GOODS[g].name) + '</i>', inp = Object.entries(t.in || {}).map(([g, n]) => chip(g, n)).join(''), out = t.out && t.power !== 'hub' ? Object.entries(t.out).map(([g, n]) => '<i class="out">' + icon(GOODS[g].icon) + nf(n, 1) + ' ' + GOODS[g].name + '</i>').join('') : '', sells = t.sell ? Object.keys(t.sell).map((g) => chip(g)).join('') : '';
@@ -261,10 +266,11 @@
   }
 
   function otherFirm(b) {
+    if (E.isRival(b.owner)) return rivalFirm(b);
     const t = TYPES[b.type], p = b.owner === NPC ? null : player(b.owner);
     return head(b.name, t.icon, ownerColor(b)) + '<p class="sub">' + t.name + ', Stufe ' + b.level + (b.country >= 0 ? ', ' + esc(E.GEO.countries[b.country][0]) : '') + '</p><p style="margin:8px 0">' + recipe(t) + '.</p>' +
       '<div class="kpis"><div><b>' + eur(b.worth) + '</b><span>Wert</span></div><div><b>' + esc(p ? p.name : 'Niemand') + '</b><span>Besitzer</span></div></div>' +
-      (b.sale ? '<button type="button" class="go" data-do="buyCompany" data-id="' + b.id + '" data-p="' + b.sale + '"' + (S.me.cash < b.sale ? ' disabled' : '') + '>Für ' + eur(b.sale) + ' kaufen</button>' + (S.me.cash < b.sale ? '<p class="sub" style="margin-top:8px">Dir fehlen noch ' + eur(Math.ceil(b.sale - S.me.cash)) + '.</p>' : '') : '<p>Diese Firma steht nicht zum Verkauf.' + (p ? ' Frag ' + esc(p.name) + ' im Chat.' : '') + '</p>');
+      (b.sale ? '<button type="button" class="go" data-do="buyCompany" data-id="' + b.id + '" data-p="' + b.sale + '"' + (S.me.cash < b.sale || locked(b.type) ? ' disabled' : '') + '>Für ' + eur(b.sale) + ' kaufen</button>' + (locked(b.type) ? '<p class="sub" style="margin-top:8px">Diese Art von Firma gibt es ab dem Rang ' + locked(b.type) + '.</p>' : '') + (S.me.cash < b.sale ? '<p class="sub" style="margin-top:8px">Dir fehlen noch ' + eur(Math.ceil(b.sale - S.me.cash)) + '.</p>' : '') : '<p>Diese Firma steht nicht zum Verkauf.' + (p ? ' Frag ' + esc(p.name) + ' im Chat.' : '') + '</p>');
   }
 
   function ownFirm(b) {
@@ -447,8 +453,64 @@
     if (S) $('legend').innerHTML = [[K.bewohnt, 'Bewohnt'], [K.leer, 'Leer, zu kaufen'], [K.gewerbe, 'Firma, zu kaufen'], [K.gesperrt, 'Nicht zu kaufen'], [S.me.color, 'Deins']].map(([c, t]) => '<span><i style="background:' + esc(c) + '"></i>' + t + '</span>').join('');
   }
 
+  // ---------- Konzern: Karriere, Marke, Rivalen ----------
+  const Konzern = (() => {
+    const PARTS = [['rang', 'Karriere'], ['marke', 'Marke'], ['rivalen', 'Rivalen']], C = () => S.concern;
+    const meter = (a, b) => '<div class="meter"><i style="width:' + Math.min(100, Math.max(0, a / b * 100)).toFixed(1) + '%"></i></div>';
+    const things = (r) => r.open.map((k) => '<span class="thing"><img src="' + Models.picture(k, S.me.color) + '" alt="" width="56" height="56">' + (TYPES[k] || E.UNITS[k]).name + '</span>').join('');
+    function career() {
+      const n = S.me.rank, next = E.RANKS[n + 1];
+      return '<div class="rankbox">' + badge('award', S.me.color) + '<span><small>Rang ' + (n + 1) + ' von ' + E.RANKS.length + '</small><b>' + E.RANKS[n].name + '</b></span></div>' +
+        (next ? '<h3>Bis zum Rang ' + next.name + '</h3>' + C().steps.map(([t, a, b, money]) => '<div class="need' + (a >= b ? ' done' : '') + '"><span>' + (a >= b ? icon('check') : '') + t + '</span><b class="num">' + (money ? eur(Math.min(a, b)) + ' von ' + eur(b) : nf(Math.min(a, b)) + ' von ' + nf(b)) + '</b>' + meter(a, b) + '</div>').join('') +
+          '<p class="sub">Belohnung: ' + eur(next.reward) + (next.text ? '. ' + next.text : '') + '</p>' + (next.open.length ? '<h3>Das schaltest du frei</h3><div class="things">' + things(next) + '</div>' : '') : '<p>Du hast den höchsten Rang erreicht.</p>') +
+        '<h3>Alle Ränge</h3><ol class="ladder">' + E.RANKS.map((r, i) => '<li class="' + (i < n ? 'past' : i === n ? 'now' : '') + '"><i>' + (i < n ? icon('check') : i + 1) + '</i><b>' + r.name + '</b><span class="num">' + (i ? eur(r.worth) : '') + '</span></li>').join('') + '</ol>';
+    }
+    function brand() {
+      const d = ui.draft || S.me, fame = S.me.fame || 0, shop = mine().filter((b) => TYPES[b.type].sell), at = (ui.adAt && byId.get(ui.adAt)) || shop[0], run = (S.me.ads || []).filter((a) => a.until > S.now), dirty = ui.draft && (d.logo !== S.me.logo || d.color !== S.me.color);
+      return '<div class="brand"><span class="plate" style="background:' + esc(d.color) + '">' + icon(d.logo) + '</span><span><b>' + esc(S.me.name) + '</b><small>So sehen deine Schilder an Läden, Firmen und LKW aus.</small></span></div>' +
+        '<div class="line">' + field('brandName', 'Name', '<input id="brandName" maxlength="20" value="' + esc(S.me.name) + '">') + '<button type="button" data-do="brandName">Ändern</button></div>' +
+        '<h3>Farbe</h3><div class="swatches">' + COLORS.concat('#1d1f26', '#a8821a').map((c) => '<button type="button" data-do="draft" data-k="color" data-v="' + c + '" style="background:' + c + '" aria-label="Farbe ' + c + '" aria-pressed="' + (c === d.color) + '"></button>').join('') + '</div>' +
+        '<h3>Logo</h3><div class="logos">' + E.LOGOS.map((l) => '<button type="button" data-do="draft" data-k="logo" data-v="' + l + '" aria-label="Logo ' + l + '" aria-pressed="' + (l === d.logo) + '">' + icon(l) + '</button>').join('') + '</div>' + (dirty ? '<button type="button" class="go wide" data-do="brandSave">Übernehmen</button>' : '') +
+        '<h3>Bekanntheit<span class="num">' + nf(fame) + ' %</span></h3>' + meter(fame, 100) + '<p class="sub">Bringt dir ' + nf(fame * 0.4) + ' % mehr Kunden in allen Läden. Ohne Werbung sinkt sie langsam wieder.</p>' +
+        '<h3>Werbung</h3>' + (shop.length ? (shop.length > 1 ? field('adAt', 'Rund um welchen Laden?', sel('adAt', shop.map((b) => [b.id, b.name]), at.id)) : '') + Object.entries(E.ADS).map(([k, a]) => {
+          const on = run.find((x) => x.k === k && (!x.km || E.distKm(x.pos, at.pos) < x.km)), low = S.me.rank < a.rank, cost = C().adCost[k];
+          return '<div class="ad">' + badge(low ? 'lock' : a.icon, low ? '#9aa9b3' : S.me.color) + '<span><b>' + a.name + '</b><small>' + (low ? 'Ab Rang ' + E.RANKS[a.rank].name : a.text + ' ' + nf(a.pull * 100) + ' % mehr Kunden für ' + a.min + ' Minuten.') + '</small></span>' + (low ? '' : on ? '<em>läuft noch ' + time(on.until - S.now) + '</em>' : '<button type="button" data-do="advert" data-k="' + k + '" data-id="' + at.id + '"' + (S.me.cash < cost ? ' disabled' : '') + '>' + eur(cost) + '</button>') + '</div>';
+        }).join('') : '<p class="sub">Werbung lohnt sich, sobald du einen Laden hast.</p>');
+    }
+    function foes() {
+      const l = C().rivals; if (!S.me.rank) return '<p>Noch nimmt dich niemand ernst. Ab dem Rang ' + E.RANKS[1].name + ' eröffnen andere Firmen in deiner Nähe und wollen deine Kunden.</p>';
+      return '<p class="sub">Sie eröffnen in der Nähe deiner Läden und unterbieten deine Preise. Mit Werbung, Bekanntheit und guten Preisen drängst du sie raus, oder du kaufst sie einfach auf.</p>' + l.map((r) => {
+        const here = r.list.map((x) => byId.get(x.id)).filter(Boolean), away = r.from > S.me.rank && !here.length;
+        return '<div class="foe' + (away || r.by ? ' off' : '') + '"><span class="plate" style="background:' + r.color + '">' + icon(r.logo) + '</span><span><b>' + r.name + '</b><small>' + (r.by ? 'Übernommen von ' + esc(r.by === S.me.id ? 'dir' : player(r.by).name) + '.' : away ? 'Wird ab dem Rang ' + E.RANKS[r.from].name + ' auf dich aufmerksam.' : r.text) + '</small></span></div>' +
+          here.map((b) => { const x = r.list.find((y) => y.id === b.id); return firmCard(b, nf(x.price * 100) + ' %', (x.weak > 5 ? 'Steht kurz vor dem Aus' : 'Preis im Vergleich zum Ortspreis')); }).join('') +
+          (r.cost && !r.by ? '<button type="button" class="wide" data-do="takeOver" data-id="' + r.id + '"' + (S.me.rank < 5 || S.me.cash < r.cost ? ' disabled' : '') + '>' + (S.me.rank < 5 ? 'Übernahme ab Rang ' + E.RANKS[5].name : 'Ganze Firma übernehmen, ' + eur(r.cost)) + '</button>' : '');
+      }).join('');
+    }
+    return {
+      view() { const p = ui.part || 'rang'; return head('Konzern') + '<div class="seg parts" role="tablist">' + PARTS.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === p) + '" aria-selected="' + (k === p) + '">' + n + '</button>').join('') + '</div>' + (p === 'rang' ? career() : p === 'marke' ? brand() : foes()); },
+      things,
+      DO: {
+        draft: (d) => { ui.draft = Object.assign({ logo: S.me.logo, color: S.me.color }, ui.draft, { [d.k]: d.v }); render(); },
+        async brandSave() { const r = await act('brand', ui.draft, 'Deine neue Marke ist überall zu sehen.'); if (r.ok) { ui.draft = null; render(); } }, brandName: () => act('brand', { name: val('brandName') }, 'Name geändert.'),
+        advert: (d) => act('advert', { k: d.k, id: d.id }, 'Die Werbung läuft.'), buyBranch: (d) => act('buyBranch', { id: d.id }, 'Die Filiale gehört jetzt dir.'),
+        async takeOver(d) { const r = await act('takeOver', { id: d.id }); if (r.ok) toast('Übernahme geschafft! ' + r.n + ' Filialen gehören jetzt dir.', 'ziel'); }, partyOff: () => { $('party').hidden = true; },
+      },
+    };
+  })();
+  function rivalFirm(b) {
+    const r = E.RIVALS[b.owner], x = (S.concern.rivals.find((q) => q.id === b.owner) || { list: [] }).list.find((q) => q.id === b.id) || { price: 1 }, t = TYPES[b.type], low = S.me.rank < 2;
+    const own = mine().filter((o) => TYPES[o.type].sell && E.distKm(o.pos, b.pos) < 4 && Object.keys(TYPES[o.type].sell).some((g) => t.sell[g])).sort((p, q) => E.distKm(p.pos, b.pos) - E.distKm(q.pos, b.pos))[0];
+    return head(b.name, r.logo, r.color, '', t.name + ', Stufe ' + b.level) + '<p style="margin:8px 0">' + r.text + '</p><div class="kpis"><div><b>' + nf(x.price * 100) + ' %</b><span>Preis dort</span></div><div><b>' + (own ? nf(own.my.price * 100) + ' %' : '–') + '</b><span>' + (own ? 'Preis bei dir' : 'Kein Laden von dir') + '</span></div><div><b>' + eur(b.worth) + '</b><span>Wert</span></div></div>' +
+      (own ? '<p class="sub">' + (x.price < own.my.price - 0.02 ? 'Hier ist es billiger als bei dir. Das kostet dich Kunden.' : 'Du bist mindestens genauso günstig. Das hilft.') + '</p>' : '') + '<button type="button" class="go wide" data-do="buyBranch" data-id="' + b.id + '"' + (low || S.me.cash < b.buyout ? ' disabled' : '') + '>Filiale aufkaufen, ' + eur(b.buyout) + '</button>' + (low ? '<p class="sub" style="margin-top:8px">Ab dem Rang ' + E.RANKS[2].name + '.</p>' : '') + '<button type="button" class="wide" data-do="toFoes">Alle Rivalen ansehen</button>';
+  }
+  /** Feier beim Aufstieg. */
+  function party(n) {
+    const r = E.RANKS[n]; $('party').hidden = false;
+    $('party').innerHTML = '<div><span class="medal">' + icon('award') + '</span><small>Du bist aufgestiegen</small><h2>' + r.name + '</h2><p>Bonus: <b>' + eur(r.reward) + '</b></p>' + (r.open.length ? '<h3>Neu für dich</h3><div class="things">' + Konzern.things(r) + '</div>' : r.text ? '<p>' + r.text + '</p>' : '') + '<button type="button" class="go wide" data-do="partyOff">Weiter</button></div>'; $('party').querySelector('button').focus({ preventScroll: true });
+  }
+
   // ---------- Klicks ----------
-  const DO = {
+  const DO = Object.assign({
     open: (d) => (ui.view === d.v ? close() || render() : open(d.v)), close: () => { close(); render(); }, stop: () => { stopPlacing(); render(); if (S.me.starter) startPlacing('eiswagen', 'start'); },
     pick: (d) => startPlacing(d.t, 'build'), starter: (d) => { placing.type = d.t; if (placing.pos) setSpot(placing.pos); render(); },
     async houseType(d) { const h = ui.house, r = await act('build', { type: d.t, pos: h.pos, house: h.house }); if (!r.ok) return; GameMap.ghost(null); open('firm', { id: r.id }); GameMap.fly(h.pos, 18, 58, Life.facing(h)); const own = byId.get(r.id); toast(TYPES[d.t].staff && !(own && own.my && (own.my.staff || []).length) ? 'Das Haus gehört dir. Stell jetzt Personal ein.' : 'Das Haus gehört dir.', 'ziel'); },
@@ -479,7 +541,7 @@
     rename: () => act('settings', { id: ui.id, name: val('newName') }, 'Name geändert.'),
     sale: () => act('forSale', { id: ui.id, price: +val('salePrice') }, 'Die Firma steht jetzt zum Verkauf.'), unsale: () => act('forSale', { id: ui.id, price: null }),
     sure: () => { ui.sure = true; render(); }, unsure: () => { ui.sure = false; render(); }, async demolish() { if ((await act('demolish', { id: ui.id }, 'Firma abgegeben.')).ok) { close(); render(); } },
-    part: (d) => { ui.part = d.v; render(); }, hireTruck: (d) => { ui.rent = !!d.v; render(); },
+    part: (d) => { ui.part = d.v; render(); }, toFoes: () => open('concern', { part: 'rivalen' }), hireTruck: (d) => { ui.rent = !!d.v; render(); },
     async refill() { const r = await act('refill', { id: ui.id, own: ui.rent ? false : undefined }); if (r.ok) toast('Der LKW ist unterwegs. Ankunft in etwa ' + time(r.ms) + '.', 'geld'); },
     buyTruck: () => act('buyTruck', {}, 'Der LKW gehört dir.'), sellTruck: () => act('sellTruck', {}, 'LKW verkauft.'),
     watch: (d) => { const p = Cargo.where(d.id), s = S.shipments.find((x) => x.id === d.id); const v = Cargo.look(d.id); if (v) GameMap.fly(v.pos, 20, 52, v.turn); else if (s) GameMap.fly(p || s.from, 17.6, 55); },
@@ -494,12 +556,12 @@
     async say() { const t = val('say'); if (t.trim() && (await act('chat', { text: t })).ok && $('say')) { $('say').value = ''; $('panel').scrollTop = 1e6; } },
     copy: () => { $('myCode').select(); if (navigator.clipboard) navigator.clipboard.writeText(game.code).then(() => toast('Kopiert.'), () => {}); else { document.execCommand('copy'); toast('Kopiert.'); } },
     reset: () => game.reset(), async menu() { if (game.flush) await game.flush(); desktop.menu(); }, logout: () => game.logout(), terrain: () => { terrainOn = !terrainOn; GameMap.terrain(terrainOn); render(); },
-  };
+  }, Konzern.DO);
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b && S) DO[b.dataset.do](b.dataset); });
   document.addEventListener('input', (e) => { if (e.target.id === 'price') $('priceOut').textContent = e.target.value; });
-  document.addEventListener('change', (e) => { if (e.target.id === 'auto') act('settings', { id: ui.id, auto: e.target.checked ? 'alles' : 'aus' }); if (e.target.id === 'price') act('settings', { id: ui.id, price: e.target.value / 100 }); if (e.target.id === 'mGood') { ui.good = e.target.value; render(); } });
+  document.addEventListener('change', (e) => { if (e.target.id === 'auto') act('settings', { id: ui.id, auto: e.target.checked ? 'alles' : 'aus' }); if (e.target.id === 'price') act('settings', { id: ui.id, price: e.target.value / 100 }); if (e.target.id === 'adAt') { ui.adAt = e.target.value; render(); } if (e.target.id === 'mGood') { ui.good = e.target.value; render(); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S) { if (placing && placing.mode !== 'start') stopPlacing(); else close(); render(); } if (e.key === 'Enter' && e.target.id === 'say') DO.say(); });
-  $('goal').addEventListener('click', () => open('build'));
+  $('goal').addEventListener('click', () => open($('goal').dataset.v)); $('firmBtn').addEventListener('click', () => open('concern'));
 
   function onPick({ pos, firm, house, depot }) {
     if (!S) return;
@@ -532,9 +594,10 @@
     else if (mine()[0]) GameMap.fly(mine()[0].pos, 5, 0);
   }
   $('colors').innerHTML = COLORS.map((c, i) => '<label style="background:' + c + '"><input type="radio" name="color" value="' + c + '" aria-label="Farbe ' + (i + 1) + '"' + (i ? '' : ' checked') + '></label>').join('');
+  $('logos').innerHTML = E.LOGOS.slice(0, 16).map((l, i) => '<label><input type="radio" name="logo" value="' + l + '" aria-label="Logo ' + (i + 1) + '"' + (i ? '' : ' checked') + '>' + icon(l) + '</label>').join('');
   $('join').addEventListener('submit', async (e) => {
     e.preventDefault(); $('joinBtn').disabled = true;
-    const r = await game.join({ name: $('name').value, color: document.querySelector('[name=color]:checked').value });
+    const r = await game.join({ name: $('name').value, color: document.querySelector('[name=color]:checked').value, logo: document.querySelector('[name=logo]:checked').value });
     $('joinBtn').disabled = false; $('joinErr').textContent = r.ok ? '' : r.error;
   });
   $('codeBtn').addEventListener('click', async () => { if (!(await game.resume($('code').value.trim()))) $('joinErr').textContent = 'Diesen Spielcode kennt der Server nicht.'; });
