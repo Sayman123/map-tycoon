@@ -71,11 +71,11 @@
     function run(w, p, b, m) {
       const L = lineOf(b); b.fleet = b.fleet || []; if (!b.on) { b.why = 'Geschlossen.'; return; } if (!b.route) { b.why = 'Wähle ein Ziel für deine Route.'; return; }
       while (b.fleet.length < b.level && ++w.rev) b.fleet.push({ t0: w.now + Math.round(loop(b) * b.fleet.length / b.level) - Math.round(loop(b)) * (b.fleet.length ? 1 : 0), step: 0 });
-      const inc = b.route.fee * b.fleet.length * m; b.revNow += inc; p.cash += inc; p.earned += inc;
+      const inc = b.route.fee * b.fleet.length * m; b.revNow += inc;
       for (const v of b.fleet) {
         let guard = 0; while (w.now - v.t0 >= loop(b) && guard++ < 50) { v.t0 += loop(b); v.step = 0; } const [k] = phase(b, v.t0, w.now);
         if (v.step === 0 && k !== 'laden') { v.step = 1; if (k === 'hin') fill(w, p, b, v); }
-        if (v.step === 1 && (k === 'dort' || k === 'heim')) { v.step = 2; if (v.sum) { p.cash += v.sum; p.earned += v.sum; b.revNow += v.sum; b.last = { sum: Math.round(v.sum), load: v.load, t: w.now }; if (!w.quiet) note(w, p.id, L.name + ' in ' + b.route.name + ': Ladung für ' + eur(v.sum) + ' verkauft.', 'geld'); } v.load = null; v.sum = 0; }
+        if (v.step === 1 && (k === 'dort' || k === 'heim')) { v.step = 2; if (v.sum) { b.revNow += v.sum; b.last = { sum: Math.round(v.sum), load: v.load, t: w.now }; if (!w.quiet) note(w, p.id, L.name + ' in ' + b.route.name + ': Ladung für ' + eur(v.sum) + ' verkauft.', 'geld'); } v.load = null; v.sum = 0; }
       }
     }
     /** Eigener Hafen oder Flughafen in der Nähe eines der beiden Orte. */

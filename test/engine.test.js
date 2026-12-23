@@ -300,3 +300,10 @@ test('Börse: kaufen, Gewinnanteil, verkaufen ohne Gewinn aus dem Nichts, alles 
   const c1 = w.players[b].cash; run(w, 2); assert.ok(w.players[b].cash > c1); assert.ok(w.stocks.r2.h.length > 24);
   const r = ok(E.command(w, a, 'buyShares', { id: 'r3', n: 100 })); assert.ok(r.all); assert.equal(w.rivals.r3.by, a); no(E.command(w, a, 'buyShares', { id: 'r3', n: 1 }), /nicht mehr/);
 });
+test('Buchhaltung: Einnahmen minus Ausgaben ergeben genau das neue Geld, Tage werden abgeschlossen', () => {
+  const w = fresh(), a = player(w, 'Anna'), p = w.players[a]; ok(E.command(w, a, 'start', { type: 'eiswagen', pos: BERLIN })); p.cash = 1e6; p.goal = 99;
+  const h = ok(E.command(w, a, 'build', { type: 'hafen', pos: [9.95, 53.54] })); ok(E.command(w, a, 'route', { id: h.id, to: E.targets('see').find((t) => t.name === 'New York').i }));
+  const sum = (o) => Object.values(o).reduce((x, y) => x + y, 0), c0 = p.cash, b0 = sum(p.book ? p.book.in : {}) - sum(p.book ? p.book.out : {}); for (let i = 0; i < 100; i++) E.tick(w, w.now + 1000);
+  assert.ok(Math.abs((p.cash - c0) - (sum(p.book.in) - sum(p.book.out) - b0)) < 0.5, 'Kasse und Buch passen zusammen'); assert.ok(p.book.in.reise > 0 && p.book.out.haus > 0); assert.ok(p.book.line.length >= 4);
+  run(w, 11); assert.equal(p.book.days.length >= 1, true); const s = E.view(w, a).mine[0].book; assert.ok(s.days.length >= 1); JSON.stringify(w);
+});

@@ -62,7 +62,7 @@
       const [g, v] = any(w, list), min = kind === 'verkauf' ? 5 + Math.floor(w.rnd() * 6) : 6 + Math.floor(w.rnd() * 7), qty = neat(kind === 'verkauf' ? v * min * (0.55 + w.rnd() * 0.35) : Math.min(v, 400 + 200 * p.rank) * (0.35 + w.rnd() * 0.5)), worth = qty * GOODS[g].price;
       p.jobs.push({ id: id(w, 'j'), kind, good: g, qty, have: 0, giver: any(w, GIVERS[g]), min, until: w.now + (4 + w.rnd() * 4) * MIN, reward: Math.max(40 + 60 * (p.rank || 0), Math.round(worth * (kind === 'verkauf' ? 0.3 : 1.15 + w.rnd() * 0.3) / 10) * 10), fame: +(1.5 + w.rnd() * 2.5).toFixed(1) });
     }
-    function done(w, p, j) { p.cash += j.reward; p.earned += j.reward; fame(p, j.fame); p.done = (p.done || 0) + 1; p.jobs = p.jobs.filter((x) => x !== j); note(w, p.id, 'Auftrag erfüllt: ' + j.giver + ' zahlt ' + eur(j.reward) + '.', 'ziel'); }
+    function done(w, p, j) { p.cash += j.reward; p.earned += j.reward; K.book.earn(p, null, j.reward, 'auftrag'); fame(p, j.fame); p.done = (p.done || 0) + 1; p.jobs = p.jobs.filter((x) => x !== j); note(w, p.id, 'Auftrag erfüllt: ' + j.giver + ' zahlt ' + eur(j.reward) + '.', 'ziel'); }
     /** Meldet jeden Verkauf im Laden, damit Aufträge mitzählen. */
     function sold(p, g, q) { if (p.jobs) for (const j of p.jobs) if (j.end && j.kind === 'verkauf' && j.good === g) j.have = Math.min(j.qty, j.have + q); }
 
@@ -76,7 +76,7 @@
       if (w.news.some((e) => e.t1 <= w.now)) w.news = w.news.filter((e) => e.t1 > w.now); if (!w.newsAt) w.newsAt = w.now + 3 * MIN; else if (w.now >= w.newsAt) happen(w);
       for (const pid in w.players) {
         const p = w.players[pid];
-        if (p.debt > 0) { const z = p.debt * rate(p) * m / 10, c = Math.min(p.cash, z); p.cash -= c; p.debt += z - c; p.interest = (p.interest || 0) + z; }
+        if (p.debt > 0) { const z = p.debt * rate(p) * m / 10, c = Math.min(p.cash, z); p.cash -= c; K.book.spend(p, null, c, 'zins'); p.debt += z - c; p.interest = (p.interest || 0) + z; }
         for (const j of p.jobs.slice()) {
           if (j.end && j.have >= j.qty - 1e-6) done(w, p, j);
           else if (j.end && j.end <= w.now) { p.jobs = p.jobs.filter((x) => x !== j); fame(p, -3); note(w, pid, 'Auftrag verpasst: ' + j.giver + ' ist enttäuscht. Deine Bekanntheit sinkt.', 'fehler'); }

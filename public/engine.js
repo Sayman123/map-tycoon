@@ -2,9 +2,9 @@
    Dieselbe Datei läuft im Server (Mehrspieler) und im Browser (Solo).
    Alle Mengen gelten pro echter Minute. Ein Spieltag dauert 10 Minuten. */
 (function (root, factory) {
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./geodata.js'), require('./concern.js'), require('./affairs.js'), require('./travel.js'), require('./people.js'), require('./leisure.js'), require('./calendar.js'), require('./stocks.js'));
-  else root.Engine = factory(root.GEO, root.Concern, root.Affairs, root.Travel, root.People, root.Leisure, root.Calendar, root.Stocks);
-})(typeof self !== 'undefined' ? self : this, function (GEO, Concern, Affairs, Travel, People, Leisure, Calendar, Stocks) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./geodata.js'), require('./concern.js'), require('./affairs.js'), require('./travel.js'), require('./people.js'), require('./leisure.js'), require('./calendar.js'), require('./stocks.js'), require('./ledger.js'));
+  else root.Engine = factory(root.GEO, root.Concern, root.Affairs, root.Travel, root.People, root.Leisure, root.Calendar, root.Stocks, root.Ledger);
+})(typeof self !== 'undefined' ? self : this, function (GEO, Concern, Affairs, Travel, People, Leisure, Calendar, Stocks, Ledger) {
   'use strict';
 
   const DAY_MS = 10 * 60 * 1000;
@@ -394,7 +394,7 @@
   function payStaff(w, p, b, m) {
     if (!(b.staff && b.staff.length) && !b.boss) return;
     const sum = wages(b) * m;
-    if (p.cash >= sum) { p.cash -= sum; b.expNow += sum; return; }
+    if (p.cash >= sum) { p.cash -= sum; b.expNow += sum; D.spend(p, b, sum, 'lohn'); return; }
     const gone = (b.staff && b.staff.pop()) || b.boss; if (gone === b.boss) delete b.boss;
     note(w, p.id, gone.name + ' hat gekündigt, weil kein Lohn mehr kam (' + b.name + ').', 'fehler');
   }
@@ -540,7 +540,7 @@
       const fix = truck ? 1 + x.km * 2 : 8 + x.km * 9, k = (p.cash - fix - 0.02) / (q.goods * (truck ? 1 : 1.04)); if (!(k > 0)) return null; const less = {}; for (const g in load) { const n = Math.floor(load[g] * k); if (n >= 1) less[g] = n; }
       if (!Object.keys(less).length) return null; load = less; q = quote(b, load, x, !!truck, w.now); if (p.cash < q.sum) return null;
     }
-    p.cash -= q.sum; const [g0, n0] = Object.entries(load)[0], s = ship(w, p.id, g0, n0, x.d.pos, b, DEPOTS[x.d.n].name); s.load = load; s.depot = x.d.id;
+    p.cash -= q.sum; D.spend(p, b, q.sum, 'ware'); const [g0, n0] = Object.entries(load)[0], s = ship(w, p.id, g0, n0, x.d.pos, b, DEPOTS[x.d.n].name); s.load = load; s.depot = x.d.id;
     if (truck) { s.own = truck.id; truck.until = s.t1 + (s.t1 - s.t0); }      // der eigene LKW muss auch wieder zurück
     return { s, sum: q.sum };
   }
@@ -566,18 +566,18 @@
       if (o.seller === p.id || o.qty <= 0 || o.price >= grid || !has(w.offers, o.id)) continue;
       const t = Math.min(o.qty, need, p.cash / o.price);
       if (t <= 0) break;
-      p.cash -= t * o.price; b.expNow += t * o.price; o.qty -= t; need -= t;
+      p.cash -= t * o.price; b.expNow += t * o.price; D.spend(p, b, t * o.price, 'energie'); o.qty -= t; need -= t;
       settle(w, o.seller, t * o.price);
       if (o.qty < 1e-6) { delete w.offers[o.id]; note(w, o.seller, 'Dein Stromangebot ist ausverkauft.', 'geld'); }
       if (need <= 1e-9) return 0;
     }
     const t = Math.min(need, p.cash / grid);
-    p.cash -= t * grid; b.expNow += t * grid;
+    p.cash -= t * grid; b.expNow += t * grid; D.spend(p, b, t * grid, 'energie');
     return need - t;
   }
   function settle(w, seller, sum) {
     if (seller === NPC) return;
-    const s = w.players[seller]; s.cash += sum * (1 - FEE); s.earned += sum * (1 - FEE); s.trades++;
+    const s = w.players[seller]; s.cash += sum * (1 - FEE); s.earned += sum * (1 - FEE); D.earn(s, null, sum * (1 - FEE), 'werk'); s.trades++;
   }
 
   // ---------- Zeitschritt ----------
@@ -671,9 +671,9 @@
         }
         if (t.guests) { if (pw > 0) L.serve(w, p, b, m, pw, pull * (boost[t.guests.kind] || 1), t.once ? 1 : share(b, t.guests.kind)); else b.crowd = 0; }
         if (pw <= 0) b.why = 'Ohne Personal steht hier alles still. Stell jemanden ein.';
-        p.cash += b.revNow; p.earned += b.revNow;
+        p.cash += b.revNow; p.earned += b.revNow; D.earn(p, b, b.revNow);
         const upkeep = Math.min(p.cash, b.base * b.level * 0.0015 * m);
-        p.cash -= upkeep; b.expNow += upkeep;
+        p.cash -= upkeep; b.expNow += upkeep; D.spend(p, b, upkeep, 'haus');
 
         // Nachschub
         if (b.auto !== 'aus' && N.runs(b) && pw > 0) for (const g of Object.keys(t.sell || t.in || {})) {
@@ -686,7 +686,7 @@
             .sort((x, y) => distKm(x.pos, b.pos) - distKm(y.pos, b.pos))[0];
           if (src) {
             const q = Math.min(need, Math.floor(src.stock[g])), c = haul(w, p, g, q, src.pos, b.pos);
-            if (p.cash >= c) { p.cash -= c; b.expNow += c; src.stock[g] -= q; ship(w, p.id, g, q, src.pos, b); inc = null; }
+            if (p.cash >= c) { p.cash -= c; b.expNow += c; D.spend(p, b, c, 'ware'); src.stock[g] -= q; ship(w, p.id, g, q, src.pos, b); inc = null; }
           } else if (b.auto === 'alles') {        // eine Fahrt bringt gleich alles, was fehlt
             const r = refill(w, p, b, missing(w, b, null, 0.95), b.depot); if (r) { b.expNow += r.sum; inc = null; } break;
           }
@@ -697,10 +697,10 @@
       delete b.revNow; delete b.expNow;
     }
 
-    X.step(w, m); Y.step(w, m); Z.step(w, m); N.step(w, m); M.step(w, m);
+    X.step(w, m); Y.step(w, m); Z.step(w, m); N.step(w, m); M.step(w, m); D.step(w);
     for (const pid in w.players) {
       const p = w.players[pid], g = GOALS[p.goal];
-      if (g && g.done(p, w)) { p.goal++; p.cash += g.reward; note(w, pid, 'Ziel erreicht: ' + g.text + '. Belohnung: ' + eur(g.reward), 'ziel'); }
+      if (g && g.done(p, w)) { p.goal++; p.cash += g.reward; D.earn(p, null, g.reward, 'auftrag'); note(w, pid, 'Ziel erreicht: ' + g.text + '. Belohnung: ' + eur(g.reward), 'ziel'); }
     }
     for (const d of Object.values(w.deals)) if (now - d.t > 15 * 60000) closeDeal(w, d, 'Ein Tauschangebot ist abgelaufen.');
     if (now >= w.npcAt) { w.npcAt = now + 15000; traders(w); }
@@ -765,11 +765,12 @@
   /** Eine Firma wechselt den Besitzer, zum Beispiel durch Kauf. */
   function take(w, p, b) {
     for (const d of Object.values(w.deals)) if (d.src === b.id) closeDeal(w, d, 'Ein Tauschangebot wurde zurückgezogen, weil die Firma verkauft ist.');
-    unindex(w, b); strip(b); b.owner = p.id; delete b.sale; delete b.broken; b.rev = b.exp = 0; index(w, b); fillJobs(w, b); placeDepots(w, b); w.rev++;
+    unindex(w, b); strip(b); b.owner = p.id; delete b.sale; delete b.broken; delete b.book; b.rev = b.exp = 0; index(w, b); fillJobs(w, b); placeDepots(w, b); w.rev++;
   }
   function remove(w, b) { releaseHouse(w, b); unindex(w, b); delete w.buildings[b.id]; w.rev++; }
   const X = Concern({ TYPES, UNITS, NPC, clamp, hash, distKm, owned, value, netWorth, note, eur, id, fail, pay, clean, mine, place, landSite, getHouse, keep, addBuilding, take, remove, leads: (...a) => M.leads(...a), closed: (...a) => M.closed(...a) });
-  const M = Stocks({ RIVALS: X.RIVALS, RANKS: X.RANKS, clamp, owned, value, note, eur, fail, pay, int, swallow: X.swallow });
+  const D = Ledger({ TYPES, DAY_MS, owned, netWorth });
+  const M = Stocks({ income: (p, sum) => D.earn(p, null, sum, 'boerse'), RIVALS: X.RIVALS, RANKS: X.RANKS, clamp, owned, value, note, eur, fail, pay, int, swallow: X.swallow });
 
   const COMMANDS = {
     buyOut(w, p, a) {
@@ -988,7 +989,7 @@
       const b = mine(w, p, a.id), q = num(a.qty, 0.01, 1e6, 'Menge');
       if (!has(GOODS, a.good) || (b.stock[a.good] || 0) < q) fail('So viel hast du nicht auf Lager.');
       const sum = q * sellPrice(b, a.good, w.now);
-      b.stock[a.good] -= q; p.cash += sum; p.earned += sum;
+      b.stock[a.good] -= q; p.cash += sum; p.earned += sum; D.earn(p, b, sum);
       return { sum };
     },
     transfer(w, p, a) {
@@ -1024,7 +1025,7 @@
       if (!handles(b, o.good)) fail('Diese Ware passt nicht in diese Firma. Ein Lagerhaus nimmt alles.');
       if (q > room(w, b, o.good)) fail('So viel passt nicht ins Lager. Frei: ' + room(w, b, o.good) + '.');
       const sum = q * o.price, fr = o.good === 'strom' ? 0 : haul(w, p, o.good, q, o.pos, b.pos);
-      pay(p, sum + fr); p.trades++; settle(w, o.seller, sum);
+      pay(p, sum + fr); D.spend(p, b, sum + fr, 'ware'); p.trades++; settle(w, o.seller, sum);
       note(w, o.seller, p.name + ' kauft ' + q + ' ' + GOODS[o.good].name + ' für ' + eur(sum) + '.', 'geld');
       if (o.good === 'strom') b.stock.strom = (b.stock.strom || 0) + q; else ship(w, p.id, o.good, q, o.pos, b);
       o.qty -= q; if (o.qty < 1e-6) delete w.offers[o.id];
@@ -1063,7 +1064,7 @@
     },
   };
 
-  const Y = Affairs({ GOODS, TYPES, clamp, distKm, owned, value, netWorth, note, eur, id, fail, pay, num, has, mine, siteGround, power, staffFactor, handles, capacity });
+  const Y = Affairs({ GOODS, TYPES, clamp, distKm, owned, value, netWorth, note, eur, id, fail, pay, num, has, mine, book: D, siteGround, power, staffFactor, handles, capacity });
   const Z = Travel({ TYPES, GOODS, GEO, clamp, distKm, owned, note, eur, fail, num, has, mine, siteInfo, worldPrice, handles, capacity, place, taken: (...a) => taken(...a) });
   const N = People({ TYPES, GOODS, clamp, hash, owned, netWorth, note, eur, fail, pay, has, mine, clean, person, applicants, jobs, fillJobs, needsGoods });
   const L = Leisure({ TYPES, GOODS, clamp, hash, distKm, owned, note, fail, drawPower: (...a) => drawPower(...a), mod: (...a) => N.mod(...a), season: Calendar.season, festival: (now) => { const f = Calendar.festival(now); return f && Calendar.FESTE[f].name; } });
@@ -1081,7 +1082,7 @@
     const v = {
       now: w.now, rev: w.rev, concern: X.view(w, p), stocks: M.view(w, p), affairs: Y.view(w, p), towns: Z.view(w, p),
       me: Object.assign({}, p, { goal: GOALS[p.goal] ? { text: GOALS[p.goal].text, reward: GOALS[p.goal].reward, nr: p.goal + 1, of: GOALS.length } : null, worth: netWorth(w, pid) }),
-      mine: mineList.map((b) => ({ id: b.id, stock: b.stock, price: b.price, auto: b.auto, depot: b.depot, mode: b.mode, on: b.on, why: b.why || '', rev: b.rev, exp: b.exp, base: b.base, demand: b.demand, wealth: b.wealth, wind: b.wind, staff: b.staff, boss: b.boss, self: b.self, mod: b.mod, collect: b.collect, last: b.last, load: b.fleet && b.fleet.map((v) => v.load), homes: b.homes, tenants: b.tenants, crowd: b.crowd })),
+      mine: mineList.map((b) => ({ id: b.id, stock: b.stock, price: b.price, auto: b.auto, depot: b.depot, mode: b.mode, on: b.on, why: b.why || '', rev: b.rev, exp: b.exp, base: b.base, demand: b.demand, wealth: b.wealth, wind: b.wind, staff: b.staff, boss: b.boss, self: b.self, mod: b.mod, collect: b.collect, last: b.last, load: b.fleet && b.fleet.map((v) => v.load), homes: b.homes, tenants: b.tenants, crowd: b.crowd, book: b.book })),
       shipments: Object.values(w.shipments).map((s) => ({ id: s.id, owner: s.owner, good: s.good, qty: s.qty, from: s.from, to: s.to, dest: s.dest, t0: s.t0, t1: s.t1, label: s.label, load: s.load, road: s.road, air: s.air, own: s.own, depot: s.depot })),
       offers: Object.values(w.offers), deals: Object.values(w.deals).filter((d) => d.from === pid || d.to === pid), chat: w.chat,
     };
@@ -1095,5 +1096,5 @@
     return v;
   }
 
-  return { crew: N, leisure: L, calendar: Calendar, stocks: M, needsHouse, RANKS: X.RANKS, LOGOS: X.LOGOS, ADS: X.ADS, RIVALS: X.RIVALS, rankFor: X.rankFor, allowed: X.allowed, isRival: X.isRival, EVENTS: Y.EVENTS, eventHere: Y.here, repairCost: Y.repairCost, startEvent: Y.start, LINES: Z.LINES, targets: Z.targets, routePlan: Z.plan, routePhase: Z.phase, townKey: Z.key, NEEDS: Z.NEEDS, checkSite: Z.check, setFronts, eventFronts: Y.fronts, SPACE, spaceOf, plots, covers, taken, unitWhy, metresTo, sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, TRUCK, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
+  return { ledger: D, crew: N, leisure: L, calendar: Calendar, stocks: M, needsHouse, RANKS: X.RANKS, LOGOS: X.LOGOS, ADS: X.ADS, RIVALS: X.RIVALS, rankFor: X.rankFor, allowed: X.allowed, isRival: X.isRival, EVENTS: Y.EVENTS, eventHere: Y.here, repairCost: Y.repairCost, startEvent: Y.start, LINES: Z.LINES, targets: Z.targets, routePlan: Z.plan, routePhase: Z.phase, townKey: Z.key, NEEDS: Z.NEEDS, checkSite: Z.check, setFronts, eventFronts: Y.fronts, SPACE, spaceOf, plots, covers, taken, unitWhy, metresTo, sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, TRUCK, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
 });

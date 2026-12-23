@@ -3,7 +3,7 @@
 (function (root, factory) { if (typeof module !== 'undefined' && module.exports) module.exports = factory(); else root.Stocks = factory(); })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   return function (K) {
-    const { RIVALS, RANKS, clamp, owned, value, note, eur, fail, pay, int, swallow } = K, BEAT = 15000, KEEP = 60, FEE = 0.01, RANK = 2, DIV = 0.0022, HALF = 50;
+    const { income, RIVALS, RANKS, clamp, owned, value, note, eur, fail, pay, int, swallow } = K, BEAT = 15000, KEEP = 60, FEE = 0.01, RANK = 2, DIV = 0.0022, HALF = 50;
     const keys = Object.keys(RIVALS), live = (w, r) => !w.rivals[r], real = (w, r) => owned(w, r).reduce((s, b) => s + value(b), 0) * 1.5 + 45000 * RIVALS[r].from;
     /** Neue Filialen zeigen sich erst nach und nach im Kurs. */
     const base = (w, r) => w.stocks[r].b || real(w, r);
@@ -15,7 +15,7 @@
     const worth = (w, p) => { let s = 0; if (w.stocks) for (const r in p.shares || {}) if (live(w, r) && w.stocks[r]) s += price(w, r) * p.shares[r]; return s; };
     const leads = (w, r) => Object.values(w.players).find((p) => held(p, r) >= HALF);
     function step(w, m) {
-      for (const pid in w.players) { const p = w.players[pid]; for (const r in p.shares || {}) if (live(w, r) && p.shares[r]) { const d = price(w, r) * p.shares[r] * DIV * m; p.cash += d; p.divs = (p.divs || 0) + d; } }
+      for (const pid in w.players) { const p = w.players[pid]; for (const r in p.shares || {}) if (live(w, r) && p.shares[r]) { const d = price(w, r) * p.shares[r] * DIV * m; p.cash += d; p.divs = (p.divs || 0) + d; income(p, d); } }
       if (w.now < (w.stockAt || 0)) return; w.stockAt = w.now + BEAT;
       for (const r of keys) {
         const s = w.stocks[r]; if (!live(w, r)) continue; s.b = Math.round(base(w, r) + (real(w, r) - base(w, r)) * 0.03); const g = () => (w.rnd() + w.rnd() + w.rnd() - 1.5) / 0.5; s.v = s.v * 0.9 + g() * 0.004; let jump = 0;

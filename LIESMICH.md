@@ -28,6 +28,7 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 - `public/people.js`: Talente, Erfahrung, Filialleiter, Firmenzentrale und Forschung. `public/tower.js`: Modelle der Zentrale. `public/faces.js`: gezeichnete Gesichter
 - `public/leisure.js`: Freizeitbetriebe und Wahrzeichen (Gäste, Spieltage, Touristen). `public/venues.js`: ihre Modelle
 - `public/calendar.js`: Jahreszeiten und Feste (ein Spieljahr dauert 160 Minuten). `public/festive.js`: Festplatz, Schmuck, Feuerwerk. `public/stocks.js`: Börse
+- `public/ledger.js`: Buchhaltung je Firma und Konzern. `public/charts.js`: Diagramme. `public/guide.js`: Assistentin Mia mit Einführung und Tipps
 
 ## Quellen
 Straßen und Gebäude: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles, Daten von OpenStreetMap. Länder und Städte: Natural Earth (gemeinfrei). Kartenprogramm: MapLibre GL JS. Symbole: Lucide. Schrift: Rubik.
