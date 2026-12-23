@@ -18,6 +18,12 @@ const Festive = (() => {
 
   // ---------- Schmuck vor der Tür ----------
   const DECO = {
+    /** Bogen aus Luftballons über der Tür, solange eine Rabattaktion läuft. */
+    aktion: () => {
+      const m = new Mesh(), W = 2.9, C = ['T', '#ffffff', '#ffc93c', 'T', '#ffffff'], n = 30; for (const s of [-1, 1]) m.cyl('z', s * W, 0, 0, 0.42, 0.36, 0.16, '#eef2f4', 16);
+      for (let i = 0; i <= n; i++) { const a = i / n * Math.PI, x = Math.cos(a) * W, z = 0.5 + Math.sin(a) * 3.5; for (let k = 0; k < 3; k++) { const b = k / 3 * TAU + i * 0.9, r = 0.3 + ((i + k) % 3) * 0.05; m.ball(x + Math.cos(b) * 0.24 * Math.cos(a), Math.sin(b) * 0.26, z + Math.cos(b) * 0.24 * Math.sin(a), r, C[(i + k * 2) % 5], 9, 1.12); } }
+      for (const s of [-1, 1]) [['#ffc93c', 0, 0.9], ['T', 0.45, 0.2], ['#ffffff', -0.35, 0.35]].forEach(([c, dx, dz]) => { const x = s * (W + 0.5) + dx * s, z = 4.6 + dz; m.ball(x, 0.15, z, 0.4, c, 12, 1.2).cyl('z', x, 0.15, z - 0.56, 0.05, 0.02, 0.1, c, 6); strut(m, [s * W, 0, 0.2], [x, 0.15, z - 0.5], 0.018, '#c3cbd1'); }); return m;
+    },
     advent: () => { const m = new Mesh(); m.cyl('z', 0, 0, 0, 0.42, 0.5, 0.42, 'T', 12); fir(m, 0, 0, 3, true); for (const [x, y, s, c, d] of [[0.75, -0.3, 0.42, '#c8323a', '#ffc93c'], [-0.7, -0.45, 0.36, '#3f7fc4', '#ffffff'], [0.3, -0.85, 0.3, '#2f9e6b', '#ffc93c']]) m.box(x, y, 0, s, s, s * 0.85, c).box(x, y, 0, s * 0.2, s * 1.04, s * 0.88, d).box(x, y, 0, s * 1.04, s * 0.2, s * 0.88, d); return m; },
     halloween: () => { const m = new Mesh(); bale(m, 0, 0.35, 0); pumpkin(m, -0.55, -0.6, 0.55, true); pumpkin(m, 0.65, -0.5, 0.42, true); const p = new Mesh(); pumpkin(p, 0, 0, 0.36, true); for (let i = 0; i < p.v.length; i += 10) p.v[i + 2] += 1.2, p.v[i + 1] += 0.3; m.v.push(...p.v); return m; },
     ostern: () => { const m = new Mesh(); m.cyl('z', 0, 0, 0, 0.55, 0.75, 0.55, [WOOD, '#bb874f'], 16); m.cyl('z', 0, 0, 0.5, 0.7, 0.7, 0.06, '#8cc26a', 14); [['#ff9eb5', '#ffffff', 0, 0.05, 0.28], ['#8ad0f0', '#ffc93c', 0.38, -0.12, 0.22], ['#ffe08a', '#e2574c', -0.36, -0.14, 0.23], ['#b7a4e8', '#ffffff', 0.05, -0.42, 0.2]].forEach(([c, d, x, y, r]) => egg(m, x, y, 0.5, r, c, d)); for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI; m.ball(Math.cos(a) * 0.72, 0, 0.55 + Math.sin(a) * 0.95, 0.06, WOOD, 6); } tulips(m, -1.05, -0.1, 7, 0.32); return m; },

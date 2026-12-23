@@ -39,6 +39,7 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 - `public/estate.js`, `public/highrise.js`: Immobilien, also Regeln für Renovieren, Aufstocken und Hochhäuser und die Modelle für Türme, Kran, Gerüst und Bauarbeiter
 - `public/folk.js`: Kundentypen, also wer wo wohnt und was Schüler, Familien und Reiche kaufen
 - `public/hours.js`: Öffnungszeiten, Nachtschicht und Nachtzuschlag
+- `public/deals.js`: Rabattaktionen, Stammkunden und Treuekarten
 
 ## Quellen
 Straßen und Gebäude: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles, Daten von OpenStreetMap. Länder und Städte: Natural Earth (gemeinfrei). Kartenprogramm: MapLibre GL JS. Symbole: Lucide. Schrift: Rubik.

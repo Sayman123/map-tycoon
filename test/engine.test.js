@@ -368,3 +368,16 @@ test('Öffnungszeiten: Tagesverlauf, Schichten, Zuschlag und Löhne', () => {
   const w = { rev: 0, buildings: { a: { ...b, id: 'a', owner: 'x' } } }; for (const v of ['quatsch', '__proto__', 5]) assert.throws(() => T.COMMANDS.hours(w, { id: 'x' }, { id: 'a', v }));
   T.COMMANDS.hours(w, { id: 'x' }, { id: 'a', v: 'nacht', extra: 1 }); assert.equal(w.buildings.a.hours, 'nacht'); assert.equal(w.buildings.a.extra, 1); assert.throws(() => T.COMMANDS.hours(w, { id: 'x' }, { id: 'a', extra: 9 }));
 });
+
+test('Aktionen und Treuekarte: Andrang, Müdigkeit und Stammkunden', () => {
+  const H = E.deals, b = { id: 'a', owner: 'x', type: 'kiosk', pos: BERLIN, level: 1, base: 1000, demand: 1, stars: [4, 4, 4] }, p = { id: 'x', cash: 1e5, rank: 3 }, w = { now: 1e6, rev: 0, events: [], buildings: { a: b }, players: { x: p } };
+  for (const k of ['quatsch', '__proto__', 7]) assert.throws(() => H.COMMANDS.promo(w, p, { id: 'a', k }, w.now)); H.COMMANDS.promo(w, p, { id: 'a', k: 'rabatt' });
+  assert.ok(p.cash < 1e5); assert.ok(H.want(b, w.now) > 1.3); assert.equal(H.price(b, w.now, p), 0.8); assert.throws(() => H.COMMANDS.promo(w, p, { id: 'a', k: 'drei' }), /läuft schon/);
+  const first = b.deal.x; w.now = b.deal.t1 + 1; H.step(w, p, b, 0.1, w.now); assert.ok(!b.deal && w.events.length === 1); assert.equal(H.want(b, w.now), 1); H.COMMANDS.promo(w, p, { id: 'a', k: 'rabatt' }); assert.ok(b.deal.x < first, 'zweite Aktion direkt danach wirkt schwächer');
+  delete b.deal; H.COMMANDS.loyalty(w, p); b.revNow = 10; for (let i = 0; i < 400; i++) H.step(w, p, b, 0.25, w.now); assert.ok(b.fans > 60 && b.fans <= H.room(p, b)); assert.ok(H.want(b, w.now) > 1.08 && H.want(b, w.now) < 1.3); const f = b.fans; b.stars = [1, 1, 1]; for (let i = 0; i < 40; i++) H.step(w, p, b, 0.25, w.now); assert.ok(b.fans < f, 'schlechte Sterne vertreiben Stammkunden');
+  p.rank = 0; assert.throws(() => H.COMMANDS.loyalty(w, p), /ab dem Rang/);
+});
+
+test('Kein Regelteil überschreibt Befehle eines anderen', () => {
+  const fs = require('node:fs'), dir = require('node:path').join(__dirname, '../public/'), seen = {}; for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) { const m = /\n( +)const COMMANDS = \{([\s\S]*?)\n\1\};/.exec(fs.readFileSync(dir + f, 'utf8')); if (!m) continue; for (const [, k] of m[2].matchAll(new RegExp('\\n' + m[1] + '  (\\w+)\\(w', 'g'))) { assert.ok(!seen[k], k + ' steht in ' + f + ' und ' + seen[k]); seen[k] = f; } } assert.ok(Object.keys(seen).length > 50, 'gefunden: ' + Object.keys(seen).length);
+});
