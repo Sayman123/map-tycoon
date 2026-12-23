@@ -3,7 +3,7 @@
   'use strict';
   // Dreck bei voller Leistung auf Stufe 1
   const DIRT = { gaskraft: 26, autofabrik: 10, stahlwerk: 9, flughafen: 8, sneakerfabrik: 6, mine: 6, hafen: 5, weberei: 4, moebelfabrik: 4, lebensmittelfabrik: 3, eisfabrik: 2.5, tankstelle: 2, milchhof: 1, biogas: 1 };
-  const GREEN = { park: 9, spielplatz: 2, haltestelle: 3, forst: 4 }, FILTER = 0.35, REACH = 1.6;
+  const GREEN = { park: 9, spielplatz: 2, haltestelle: 3, forst: 4, muellabfuhr: 8, recyclinghof: 5, busbahnhof: 4 }, FILTER = 0.35, REACH = 1.6;
   const PARTS = [['preis', 'Preise'], ['auswahl', 'Auswahl'], ['service', 'Bedienung']];
   const SAY = {
     preis: [['Viel zu teuer. Das kaufe ich woanders.', 'Für den Preis erwarte ich mehr.'], ['Preise sind in Ordnung.', 'Ganz normaler Preis.'], ['So günstig bekommt man das sonst nirgends!', 'Top Preis, ich komme wieder.']],

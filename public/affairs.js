@@ -48,7 +48,7 @@
     const GIVERS = {
       eis: ['Stadtfest', 'Freibad am See', 'Zirkus Morelli', 'Schulfest'], milch: ['Molkerei Sonnental', 'Schulkantine', 'Café Milchmond'], getreide: ['Bäckerei Krume', 'Mühle Walter', 'Brauerei Hopfen'], wasser: ['Marathon', 'Krankenhaus', 'Sommerfestival'],
       lebensmittel: ['Hotel Adler', 'Krankenhaus', 'Filmteam', 'Schulkantine'], holz: ['Baustelle Hafenstraße', 'Tischlerei Span', 'Spielplatzbau'], baumwolle: ['Modehaus Faden', 'Näherei Flink'], kautschuk: ['Reifenwerk', 'Turnhalle Nord'], erz: ['Gießerei Glut', 'Schienenbau'],
-      stoff: ['Theater am Markt', 'Modehaus Faden', 'Segelclub'], kraftstoff: ['Taxizentrale', 'Fahrschule Blinker', 'Stadtwerke'], autos: ['Autovermietung', 'Taxizentrale', 'Polizei'], stahl: ['Brückenbau', 'Baustelle Hafenstraße', 'Werft'], sneaker: ['Marathon', 'Fußballverein', 'Filmteam'], moebel: ['Hotel Adler', 'Neues Rathaus', 'Studentenwohnheim'], strom: ['Freizeitpark', 'Krankenhaus', 'Musikfestival'],
+      altstoff: ['Schrottplatz Krause', 'Papierfabrik Weiß', 'Abbruchfirma Bagger'], stoff: ['Theater am Markt', 'Modehaus Faden', 'Segelclub'], kraftstoff: ['Taxizentrale', 'Fahrschule Blinker', 'Stadtwerke'], autos: ['Autovermietung', 'Taxizentrale', 'Polizei'], stahl: ['Brückenbau', 'Baustelle Hafenstraße', 'Werft'], sneaker: ['Marathon', 'Fußballverein', 'Filmteam'], moebel: ['Hotel Adler', 'Neues Rathaus', 'Studentenwohnheim'], strom: ['Freizeitpark', 'Krankenhaus', 'Musikfestival'],
     };
     const MAX_OPEN = 3, MAX_ON = 3;
     /** Verkäufe einer Ware pro Minute, geschätzt aus allen offenen Läden. */

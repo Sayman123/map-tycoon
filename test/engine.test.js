@@ -29,10 +29,11 @@ test('Alle Firmen: Einnahmen und Amortisation bleiben im Rahmen', () => {
   for (const type of Object.keys(E.TYPES)) {
     if (type === 'lager' || type === 'zentrale' || E.TYPES[type].line || E.TYPES[type].gift || E.TYPES[type].fleet) continue;
     const w = fresh(), p = player(w, 'Test'); w.players[p].starter = false; w.players[p].cash = 1e7; w.players[p].goal = 99;
-    const pos = type === 'solarturm' ? [31, 27.5] : /kautschuk|baumwoll/.test(type) ? [101.7, 3.2] : type !== 'freizeitpark' && /hof|forst|mine|park|fabrik|werk|weberei|speicher|brunnen/.test(type) ? [12.2, 53.3] : BERLIN;
+    const pos = type === 'solarturm' ? [31, 27.5] : /kautschuk|baumwoll/.test(type) ? [101.7, 3.2] : !/^(freizeitpark|busbahnhof)$/.test(type) && /hof|forst|mine|park|fabrik|werk|weberei|speicher|brunnen/.test(type) ? [12.2, 53.3] : BERLIN;
     const { id } = ok(E.command(w, p, 'build', needsHouse(type) ? { type, ...findKind(pos, 'leer') } : { type, pos, water: true }));
     if (type === 'stromspeicher') ok(E.command(w, p, 'unit', { id, k: 'solar', list: Array.from({ length: 10 }, (_, i) => [12.201 + i * 0.00014, 53.3]) }));
     if (E.TYPES[type].staff) ok(E.command(w, p, 'hire', { id, who: 'all' }));
+    if (type === 'busbahnhof') for (const d of [0, 0.004, 0.008]) ok(E.command(w, p, 'busStop', { id, pos: [pos[0] + d, pos[1]] }));
     w.buildings[id].auto = 'alles'; w.buildings[id].self = true;
     const c = w.players[p].cash; run(w, 40);
     const perMin = (w.players[p].cash - c) / 40, pay = (w.buildings[id].base + (w.buildings[id].units || []).length * 87) / perMin;
@@ -380,4 +381,14 @@ test('Aktionen und Treuekarte: Andrang, Müdigkeit und Stammkunden', () => {
 
 test('Kein Regelteil überschreibt Befehle eines anderen', () => {
   const fs = require('node:fs'), dir = require('node:path').join(__dirname, '../public/'), seen = {}; for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) { const m = /\n( +)const COMMANDS = \{([\s\S]*?)\n\1\};/.exec(fs.readFileSync(dir + f, 'utf8')); if (!m) continue; for (const [, k] of m[2].matchAll(new RegExp('\\n' + m[1] + '  (\\w+)\\(w', 'g'))) { assert.ok(!seen[k], k + ' steht in ' + f + ' und ' + seen[k]); seen[k] = f; } } assert.ok(Object.keys(seen).length > 50, 'gefunden: ' + Object.keys(seen).length);
+});
+
+test('Dienste: Wagen, Buslinie, Altstoffe und Kundenbonus', () => {
+  const w = fresh(), p = player(w, 'Dora'), P = w.players[p], V = E.services; P.starter = false; P.cash = 1e7; const near = (x, y) => [BERLIN[0] + x, BERLIN[1] + (y || 0)];
+  const make = (type, pos) => { const { id } = ok(E.command(w, p, 'build', { type, pos })); ok(E.command(w, p, 'hire', { id, who: 'all' })); return w.buildings[id]; };
+  const t = make('taxizentrale', near(0)), b = make('busbahnhof', near(0, 0.002)), m = make('muellabfuhr', near(0, 0.004)), r = make('recyclinghof', near(0, 0.006));
+  no(E.command(w, p, 'busStop', { id: t.id, pos: near(0) }), /Busbahnhof/); ok(E.command(w, p, 'busStop', { id: b.id, pos: near(0.002) })); no(E.command(w, p, 'busStop', { id: b.id, pos: near(0.0021) }), /Zu nah/); no(E.command(w, p, 'busStop', { id: b.id, pos: near(0.2) }), /zu weit/);
+  run(w, 1); assert.match(b.why, /Linie fehlt/); const shop = { owner: p, pos: near(0.006) }; assert.equal(V.lift(w, shop), 1); ok(E.command(w, p, 'busStop', { id: b.id, pos: near(0.006) })); assert.ok(V.lift(w, shop) > 1.1); assert.equal(V.lift(w, { owner: 'x', pos: near(0.006) }), 1);
+  run(w, 4); assert.ok(t.rev > 0 && b.rev > 0 && m.rev > 0); assert.ok(m.stock.altstoff > 0 && m.svc.sum > 20); const full = V.pace(t); ok(E.command(w, p, 'buyCar', { id: t.id })); assert.equal(V.pace(t), full * 2); ok(E.command(w, p, 'buyCar', { id: t.id })); no(E.command(w, p, 'buyCar', { id: t.id }), /kein Platz/); ok(E.command(w, p, 'sellCar', { id: t.id })); no(E.command(w, p, 'sellCar', { id: m.id }), /mindestens/);
+  assert.ok(E.handles(m, 'altstoff')); assert.ok(E.nature.dirtAt(w, near(0, 0.02)) === 0); r.auto = 'alles'; r.self = true; run(w, 6); assert.ok((r.stock.stahl || 0) > 0 || r.rev > 0, 'macht Stahl'); ok(E.command(w, p, 'dropStop', { id: b.id, all: true })); assert.equal(b.stops, undefined);
 });

@@ -141,7 +141,7 @@
     Lebensmittel: ['shopping-basket', 'Eis, Snacks und Supermärkte.'], 'Geschäfte': ['store', 'Sneaker, Möbel und Baumaterial.'], Wohnen: ['house', 'Häuser kaufen und an Familien vermieten.'],
     Strom: ['zap', 'Such dir eine Anlage aus und stell sie selbst auf freie Felder. Der Strom fließt in deinen Speicher und wird verkauft.'], Wasser: ['droplets', 'Trinkwasser für Häuser, Läden und Fabriken.'], Rohstoffe: ['wheat', 'Auf dem Land ist der Boden billig. Achte auf das Klima.'],
     Freizeit: ['clapperboard', 'Restaurant, Hotel, Kino und mehr. Leben von ihren Gästen.'], Wahrzeichen: ['landmark', 'Jedes gibt es nur einmal auf der Welt. Touristen zahlen Eintritt und kaufen in der Nähe ein.'],
-    Fabriken: ['factory', 'Machen aus Rohstoffen teure Waren. Brauchen Personal und Strom.'], Stadt: ['school', 'Deine Geschenke an die Stadt. Sie bringen kein Geld, aber neue Einwohner und einen guten Ruf. Jede Art wirkt beim ersten Mal am stärksten.'], Logistik: ['warehouse', 'Lager, Häfen und Flughäfen für den Handel mit der ganzen Welt.'],
+    Fabriken: ['factory', 'Machen aus Rohstoffen teure Waren. Brauchen Personal und Strom.'], Stadt: ['school', 'Deine Geschenke an die Stadt. Sie bringen kein Geld, aber neue Einwohner und einen guten Ruf. Jede Art wirkt beim ersten Mal am stärksten.'], Dienste: ['car-taxi-front', 'Taxi, Bus, Müllabfuhr und Recycling. Du arbeitest für die Leute in der Stadt.'], Logistik: ['warehouse', 'Lager, Häfen und Flughäfen für den Handel mit der ganzen Welt.'],
   };
   const near = (a, b) => E.distKm(a, b) < 0.004;
   /** Was über ein Haus bekannt ist: gespeicherter Stand oder die Beschreibung aus den Spielregeln. */
@@ -301,16 +301,16 @@
   }
 
   function ownFirm(b) {
-    const t = TYPES[b.type], m = b.my, f = full(b), out = t.out && Object.keys(t.out)[0], up = E.upgradeCost(f);
+    const t = TYPES[b.type], m = b.my, f = full(b), out = t.gets || t.out && Object.keys(t.out)[0], up = E.upgradeCost(f);
     const site = { country: b.country, wealth: m.wealth };
-    let goods = t.store ? Object.keys(GOODS) : [...Object.keys(t.sell || {}), ...Object.keys(t.in || {}).filter((g) => g !== 'strom'), ...Object.keys(t.out || {})];
+    let goods = t.store ? Object.keys(GOODS) : [...Object.keys(t.sell || {}), ...Object.keys(t.in || {}).filter((g) => g !== 'strom'), ...Object.keys(t.out || {}), ...(t.gets ? [t.gets] : [])];
     if (t.store) goods = goods.filter((g) => g !== 'strom').sort((x, y) => (m.stock[y] || 0) - (m.stock[x] || 0));
     const coming = {}; S.shipments.forEach((s) => { if (s.dest === b.id) for (const [g, q] of E.cargo(s)) coming[g] = (coming[g] || 0) + q; });
     const seg = (what, cur, opts) => '<div class="seg" role="group">' + opts.map(([v, n]) => '<button type="button" data-do="set" data-k="' + what + '" data-v="' + v + '" aria-pressed="' + (String(cur) === String(v)) + '">' + n + '</button>').join('') + '</div>';
     let h = head(b.name, t.icon, S.me.color, Tower.model(b, S.now), t.rent && b.house ? EST.RENO[b.reno || 0].name + ', ' + m.homes + ' Wohnungen' : t.tower ? EST.storeys(f, S.now).up + ' Etagen, Kundschaft ×' + nf(m.demand, 1) : b.type === 'zentrale' ? 'Größe ' + (b.stage || 1) + ' von ' + CREW.STAGES : t.gift ? 'Geschenk an die Stadt' : 'Stufe ' + b.level + ' von ' + E.MAX_LEVEL + ', Kundschaft ×' + nf(m.demand, 1), m.stars && E.nature.mean(m.stars)) +
       '<div class="kpis"><div><b>' + eur(Math.round(m.rev)) + '</b><span>Einnahmen/min</span></div><div><b>' + eur(Math.round(m.exp)) + '</b><span>Ausgaben/min</span></div><div><b>' + signed(m.rev - m.exp) + '</b><span>Gewinn/min</span></div></div>' + (m.why ? '<p class="warn">' + esc(m.why) + '</p>' : m.on && !E.hours.open(b, S.now) ? '<p class="note">' + icon('moon') + 'Geschlossen bis ' + E.hours.mode(b).from + ' Uhr.</p>' : '');
     if (E.climateFit(b.type, b.pos) < 1) h += '<p class="warn">Falsches Klima: nur 30 % Ertrag.</p>';
-    const needs = E.needsGoods(t), parts = [['jetzt', 'Überblick'], ...(goods.length || t.rent || t.charge || t.guests ? [['ware', t.rent ? 'Miete' : t.charge || t.once ? 'Preis' : 'Preise']] : []), ...(m.stars || (b.house && t.rent) ? [['kunden', t.rent ? 'Bezirk' : 'Kunden']] : []), ...(CREW.canLead(b) ? [['leute', t.staff ? 'Personal' : 'Leitung']] : []), ['mehr', 'Mehr']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
+    const needs = E.needsGoods(t), parts = [['jetzt', 'Überblick'], ...(goods.length || t.rent || t.charge || t.guests || t.svc ? [['ware', t.rent ? 'Miete' : t.charge || t.once || SVC.KINDS[t.svc] && t.svc !== 'muell' ? 'Preis' : t.gets ? 'Lager' : 'Preise']] : []), ...(m.stars || (b.house && t.rent) ? [['kunden', t.rent ? 'Bezirk' : 'Kunden']] : []), ...(CREW.canLead(b) ? [['leute', t.staff ? 'Personal' : 'Leitung']] : []), ['mehr', 'Mehr']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
     h += '<div class="seg parts" role="tablist">' + parts.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === part) + '" aria-selected="' + (k === part) + '">' + n + '</button>').join('') + '</div>';
     if (part === 'jetzt') {
       for (const e of S.affairs.news) { const x = E.EVENTS[e.k], up = Object.keys(x.boost).filter((g) => t.sell && t.sell[g]); if (up.length && E.eventHere(e, b.pos)) h += '<p class="trip">' + icon(x.icon) + '<span><b>' + x.name + '</b><small>' + up.map((g) => GOODS[g].name + ' ×' + nf(x.boost[g], 1)).join(', ') + '</small></span></p>'; }
@@ -318,7 +318,7 @@
       if (t.line) h += lineBox(b, f); if (t.fleet) h += '<h3>Fuhrpark<span class="num">' + (S.me.trucks || []).length + ' von ' + V.slots(mine()) + ' Plätzen</span></h3><p class="sub">Freie Fahrzeuge mit Fahrer übernehmen von hier Fahrten für andere Firmen. Die Werkstatt repariert alles von allein.</p><button type="button" class="go big" data-do="toPool">' + icon('truck') + ' Zum Fuhrpark</button>';
       if (b.type === 'zentrale') h += '<p style="margin-top:12px">Bringt allen deinen Läden <b>' + (b.stage || 1) + ' % mehr Verkäufe</b> und wächst von allein mit deinem Vermögen.</p>';
       if (t.guests) h += guestBox(b, f);
-      if (t.web) h += webBox(b, f);
+      if (t.web) h += webBox(b, f); if (t.svc) h += svcBox(b, f);
       if (needs) h += supplyBox(b, f);
       if (t.power === 'hub') h += hubBox(b, f);
       if (t.charge) h += chargeBox();
@@ -329,7 +329,7 @@
       if (b.house) h += roofBox(b, f);
       h += '<div class="wrap">' + (b.type === 'zentrale' ? '<button type="button" class="go" data-do="toLab">' + icon('flask-conical') + ' Zum Labor</button>' : t.gift ? '' : t.rent ? '' : b.level < E.MAX_LEVEL ? '<button type="button" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>' + icon('arrow-up') + ' Auf Stufe ' + (b.level + 1) + ' ausbauen, ' + eur(up) + '</button>' : '') + (E.decor.suits(b) ? '<button type="button" data-do="toStyle">' + icon('flower-2') + ' Gestalten' + (b.deko && b.deko.length ? ', +' + nf(E.decor.charm(b, S.now) * 100) + ' %' : '') + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
     } else if (part === 'ware') {
-      if (t.sell || t.rent || t.charge || t.guests || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : t.guests ? 'Eintritt und Preise' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : t.guests ? 'Etwa ' + eur(t.guests.price * Math.sqrt(m.wealth) * m.price) + ' pro Gast. Teurer bringt mehr pro Gast, aber es kommen weniger.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
+      if (t.sell || t.rent || t.charge || t.guests || (t.svc && !t.gets) || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : t.svc ? 'Fahrpreis' : t.guests ? 'Eintritt und Preise' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : t.guests ? 'Etwa ' + eur(t.guests.price * Math.sqrt(m.wealth) * m.price) + ' pro Gast. Teurer bringt mehr pro Gast, aber es kommen weniger.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
       if (goods.length) h += '<h3>Waren</h3>' + goods.map((g) => stockRow(b, f, g, site, coming[g] || 0)).join('');
       if (out) h += '<h3>Was passiert mit ' + GOODS[out].name + '?</h3>' + seg('mode', m.mode, [...(out === 'strom' || out === 'wasser' ? [['haushalte', 'An Haushalte']] : []), ['markt', 'Überschuss verkaufen'], ['lager', 'Behalten']]) + '<p class="sub" style="margin-top:6px">' + ({ haushalte: 'Die Häuser in der Umgebung kaufen alles, was sie brauchen.', markt: 'Was über 60 % Lagerstand liegt, geht an den Großhandel.', lager: 'Bleibt für deine Firmen und den Markt liegen.' })[m.mode] + (out === 'strom' && m.mode !== 'haushalte' ? ' Deine Fabriken nehmen sich den Strom von selbst.' : '') + '</p>';
     } else if (part === 'leute') h += staffBox(b, f); else if (part === 'kunden') h += dealBox(b, f) + (FOLK.wares(t).length && !t.once ? folkBox(b, f) : '') + (m.stars ? starBox(b, m) : '') + (t.once ? '' : townBox(b));
@@ -452,6 +452,17 @@
   }
   const V = E.motor, SHOP = E.webshop;
   /** Onlineshop: Pakete pro Minute, Lieferwagen und Versand. */
+  const SVC = E.services;
+  /** Dienste: Auslastung, Wagen und bei Bussen die eigene Linie. */
+  function svcBox(b, f) {
+    const K = SVC.kind(b), o = b.my.svc || { all: 0, done: 0, sum: 0 }, n = SVC.cars(b), max = SVC.most(b), pace = SVC.pace(f) * E.staffFactor(f), full = pace ? o.all / pace : 0, l = SVC.stops(b), line = K.car === 'bus' && l.length < 2;
+    let h = ''; if (K.car === 'bus') h += '<h3>Deine Linie<span class="num">' + l.length + ' von ' + SVC.room(b) + ' Haltestellen</span></h3>' + (l.length > 1 ? '<div class="busline">' + l.map((q, i) => '<i title="Haltestelle ' + (i + 1) + ': etwa ' + nf(SVC.riders(q)) + ' Leute pro Minute" style="--s:' + Math.min(1, 0.45 + SVC.riders(q) / 40).toFixed(2) + '"><u></u></i>').join('') + '</div><p class="sub">' + nf(SVC.length(b), 1) + ' km lang. Je größer der Punkt, desto mehr Leute steigen dort ein. Deine Läden an der Strecke bekommen ' + nf(SVC.LINE.pull * 100) + ' % mehr Kunden.</p>' : '<p class="sub">Stell mindestens zwei Haltestellen auf, am besten dort, wo viel los ist und deine Läden stehen.</p>') + '<div class="wrap"><button type="button" class="' + (line ? 'go' : '') + '" data-do="halts"' + (l.length >= SVC.room(b) ? ' disabled' : '') + '>' + icon('map-pin-plus') + ' Haltestelle, ' + eur(SVC.LINE.cost) + '</button>' + (l.length ? '<button type="button" class="quiet" data-do="dropStop">Letzte entfernen</button>' : '') + '</div>';
+    h += '<h3>' + K.what + '<span class="num">' + nf(o.done, 1) + ' pro Minute</span></h3><div class="vans"><img src="' + Models.picture('wagen:' + K.car, S.me.color) + '" alt="" width="84" height="84"><div><b>' + n + ' ' + (n === 1 ? K.one : K.many) + '</b><small>' + (line ? 'Warten auf ihre Linie' : full > 1.05 ? K.busy : full > 0.75 ? 'Gut ausgelastet' : K.calm) + '</small><div class="meter"><i' + (full > 1.05 ? ' class="low"' : '') + ' style="width:' + Math.min(100, full * 100).toFixed(0) + '%"></i></div></div></div><div class="wrap">' +
+      (n < max ? '<button type="button" data-do="buyCar"' + (S.me.cash < K.cost ? ' disabled' : '') + '>' + icon('plus') + ' Noch ein ' + K.one + ', ' + eur(K.cost) + '</button>' : '<span class="sub">' + (b.level < E.MAX_LEVEL ? 'Mehr Wagen passen erst nach dem Ausbau hin.' : 'Alle Plätze sind belegt.') + '</span>') + '<button type="button" data-do="seeCar">Zusehen</button>' + (n > 1 ? '<button type="button" class="quiet" data-do="sellCar">Einen verkaufen</button>' : '') + '</div>';
+    return h + (o.sum >= 1 ? '<p class="sub">Bisher ' + nf(Math.floor(o.sum)) + ' ' + K.what + (K.car === 'muell' ? ' eingesammelt. Die Hälfte davon sind Altstoffe für einen Recyclinghof' : ' insgesamt') + '.</p>' : '');
+  }
+  function placeHalts(b) { startPlacing('busbahnhof', 'halt', b.id); const l = SVC.stops(b); GameMap.fly(l.length ? l[l.length - 1] : b.pos, 16.4, 40); }
+  async function putHalt(pos) { const r = await act('busStop', { id: placing.id, pos }); if (r.ok) { Sound.play('bau', 0.6); toast('Haltestelle ' + r.n + ' steht.', 'geld'); render(); follow(); } }
   function webBox(b, f) {
     const o = b.my.web || { all: 0, sent: 0, sum: 0 }, n = SHOP.vans(b), max = SHOP.most(b), pace = SHOP.pace(f), way = SHOP.ship(b.my), full = pace ? o.all / pace : 0;
     return '<h3>Pakete<span class="num">' + nf(o.sent, 1) + ' pro Minute</span></h3><div class="vans"><img src="' + Models.picture('wagen:paket', S.me.color) + '" alt="" width="84" height="84"><div><b>' + n + (n === 1 ? ' Lieferwagen' : ' Lieferwagen') + '</b><small>' + (full > 1.02 ? 'Zu viel zu tun, Kunden warten' : full > 0.7 ? 'Gut ausgelastet' : 'Noch Platz für mehr Bestellungen') + '</small><div class="meter"><i' + (full > 1.02 ? ' class="low"' : '') + ' style="width:' + Math.min(100, full * 100).toFixed(0) + '%"></i></div></div></div><div class="wrap">' +
@@ -579,6 +590,7 @@
       const r = Plan.check(world, p.k, list, { rule: (q, before) => E.unitWhy(world, b, p.k, q, before.map((x) => [p.k, x.pos[0], x.pos[1]])) }); Plan.show(r); return r;
     }
     if (p.mode === 'deko') { const r = Plan.deco(world, byId.get(p.id), p.k, pos, p.yaw); Plan.show(r); return r; }
+    if (p.mode === 'halt') { const b = byId.get(p.id), at = Rides.kerb(pos) || pos, r = Plan.check(world, 'mast', [at], { rule: (q) => (at === pos && Cargo.roads(pos, 60) ? 'Hier ist keine Straße in der Nähe.' : SVC.why(b, q)) }), l = SVC.stops(b).concat([at]); r.cost = SVC.LINE.cost; Plan.show(r, l.slice(1).flatMap((q, i) => Plan.dots(l[i], q))); return r; }
     if (p.mode === 'mast') {
       const b = byId.get(p.id), line = E.mastLine(full(b), pos), r = Plan.check(world, 'mast', line.list); if (line.km > E.MAST.far) { r.ok = false; r.why = 'Das ist zu weit auf einmal, höchstens 1,5 km.'; } else if (line.km < 0.015) { r.ok = false; r.why = 'Zu nah am letzten Mast.'; }
       r.cost = line.cost; Plan.show(r, Plan.dots(line.from, pos)); return r;
@@ -604,8 +616,8 @@
   function setSpot(pos, house) {
     if (GameMap.map.getZoom() < Plan.NEAR) { if (!E.siteInfo(pos).land) return toast('Hier ist Wasser. Such dir einen Platz an Land.', 'fehler'); return GameMap.fly(pos, placing.type === 'flughafen' ? 15.8 : placing.type === 'hafen' ? 16.4 : 17, 45); }
     if (!solid()) { if (!house) return toast('Dafür brauchst du ein echtes Haus. Tippe eins an.', 'fehler'); return openHouse(house, placing.type); }
-    const r = preview(pos); if (!r.ok && (HOVER || placing.mode === 'deko' || placing.mode === 'unit' || placing.mode === 'mast')) { placing.pos = placing.site = null; render(); return toast(r.why, 'fehler'); }
-    if (placing.mode === 'deko') return putDeko(pos); if (placing.mode === 'unit') return putUnits(r.items.map((x) => x.pos)); if (placing.mode === 'mast') return putMast(pos);
+    const r = preview(pos); if (!r.ok && (HOVER || placing.mode === 'deko' || placing.mode === 'unit' || placing.mode === 'mast' || placing.mode === 'halt')) { placing.pos = placing.site = null; render(); return toast(r.why, 'fehler'); }
+    if (placing.mode === 'deko') return putDeko(pos); if (placing.mode === 'unit') return putUnits(r.items.map((x) => x.pos)); if (placing.mode === 'mast') return putMast(pos); if (placing.mode === 'halt') return putHalt(r.items[0].pos);
     placing.pos = pos; placing.blocked = r.why; placing.site = E.siteInfo(pos); $('tip').hidden = true; render();
   }
   function renderPlacer() {
@@ -614,6 +626,10 @@
     if (p.mode === 'mast') {
       const b = byId.get(p.id), n = (b.poles || []).length;
       return paint($('placer'), '<div class="row"><img src="' + Models.picture('mast', S.me.color) + '" alt="" width="64" height="64"><div><b>Leitung ziehen</b><br><span class="sub">Tippe dorthin, wo du Strom brauchst. Die Masten dazwischen kommen von selbst, alle 90 m einer für ' + eur(E.mastCost(full(b))) + '. Rund um jeden Mast ist auf 300 m Platz für Anlagen.' + (n ? ' ' + n + (n === 1 ? ' steht' : ' stehen') + ' schon.' : '') + '</span></div></div><div class="wrap"><button type="button" data-do="undoMast"' + (n ? '' : ' disabled') + '>Letzten abbauen</button><button type="button" class="go" data-do="unitsDone">Fertig</button></div>', 'pm');
+    }
+    if (p.mode === 'halt') {
+      const b = byId.get(p.id), n = SVC.stops(b).length;
+      return paint($('placer'), '<div class="row"><img src="' + Models.picture('haltepunkt', S.me.color) + '" alt="" width="64" height="64"><div><b>Haltestelle ' + (n + 1) + ' von ' + SVC.room(b) + '</b><br><span class="sub">Tippe neben eine Straße. Der Bus fährt die Haltestellen der Reihe nach ab. Die nächste darf 120 m bis 1,2 km entfernt sein und kostet ' + eur(SVC.LINE.cost) + '.</span></div></div><div class="wrap"><button type="button" data-do="dropStop"' + (n ? '' : ' disabled') + '>Letzte entfernen</button><button type="button" class="go" data-do="openOwn" data-id="' + b.id + '">Fertig</button></div>');
     }
     if (p.mode === 'deko') {
       const b = byId.get(p.id), D = E.decor, t = D.ITEMS[p.k], n = (b.deko || []).filter((x) => x[0] === p.k).length, now = D.charm(b, S.now);
@@ -816,6 +832,8 @@
     signClient: (d) => act('signClient', { id: d.id }, 'Vertrag unterschrieben. Die erste Lieferung kann los.'), async sendClient(d) { const r = await act('sendClient', { id: d.id }); if (r.ok) toast('Ein LKW ist unterwegs zum Kunden.', 'geld'); },
     dropClient: (d) => { const c = S.me.clients.find((x) => x.id === d.id); if (c && c.on && ui.sure !== d.id) { ui.sure = d.id; return render(); } ui.sure = null; act('dropClient', { id: d.id }); }, seeClient: (d) => { const c = S.me.clients.find((x) => x.id === d.id); if (c) GameMap.fly(c.pos, 17.4, 55); },
     renovate: () => act('renovate', { id: ui.id }, 'Die Handwerker legen los.'), raise: () => act('raise', { id: ui.id }, 'Der Kran wird aufgebaut.'), seeSite: () => { const b = mine().find((x) => x.id === ui.id); if (b) GameMap.fly(b.pos, b.house ? 18.3 : 17.3, 60); },
+    buyCar: () => act('buyCar', { id: ui.id }, 'Ein neuer Wagen steht bereit.'), sellCar: () => act('sellCar', { id: ui.id }), halts: () => placeHalts(byId.get(ui.id)), dropStop: async () => { await act('dropStop', { id: placing ? placing.id : ui.id }); render(); }, openOwn: (d) => { stopPlacing(); DO.goto(d); },
+    seeCar: () => { const p = Rides.where(ui.id), b = byId.get(ui.id); if (p) GameMap.fly(p, 18.4, 55); else { GameMap.fly(b.pos, 17, 55); toast('Gleich fährt der nächste Wagen los.'); } },
     promo: (d) => act('promo', { id: ui.id, k: d.v }, 'Die Aktion läuft.'), stopPromo: () => act('stopPromo', { id: ui.id }), buyCard: () => act('loyalty', {}, 'Ab jetzt sammelst du Stammkunden.'),
     hours: (d) => act('hours', { id: ui.id, v: d.v }), extra: (d) => act('hours', { id: ui.id, extra: +d.v }),
     buyVan: () => act('buyVan', { id: ui.id }, 'Ein neuer Lieferwagen ist da.'), sellVan: () => act('sellVan', { id: ui.id }), shipping: (d) => act('shipping', { id: ui.id, v: d.v }),

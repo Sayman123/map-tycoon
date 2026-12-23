@@ -1,11 +1,12 @@
 {
-  "version": "0.25.0",
-  "file": "game-0.25.0.json.gz",
-  "size": 1786529,
-  "sha256": "f69db5a43a62bed6787113277067de1a7bce9ab9877b3a19488594234162ea01",
+  "version": "0.26.0",
+  "file": "game-0.26.0.json.gz",
+  "size": 1805763,
+  "sha256": "e388e00120af99ff6a779559b07f40a673e783a7068c0c34c366e7b0b751fa51",
   "notes": [
-    "Rabattaktionen: Handzettel, 20 % auf alles oder 3 für 2, mit Ballonbogen vor der Tür",
-    "Treuekarten: Stammkunden sammeln, die dauerhaft mehr einkaufen",
-    "Wer zu oft Rabatt gibt, bei dem wirkt es weniger"
+    "Neuer Bau-Tab Dienste: Taxizentrale, Busbahnhof, Müllabfuhr und Recyclinghof",
+    "Eigene Buslinie: Haltestellen selbst aufstellen, Läden daran bekommen mehr Kunden",
+    "Müllwagen leeren sichtbar die Tonnen und liefern Altstoffe, daraus wird Stahl",
+    "Taxis holen Leute an der Haustür ab"
   ]
 }

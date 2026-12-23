@@ -40,6 +40,9 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 - `public/folk.js`: Kundentypen, also wer wo wohnt und was Schüler, Familien und Reiche kaufen
 - `public/hours.js`: Öffnungszeiten, Nachtschicht und Nachtzuschlag
 - `public/deals.js`: Rabattaktionen, Stammkunden und Treuekarten
+- `public/services.js`: Taxis, eigene Buslinie und Müllabfuhr
+- `public/works.js`: Modelle für Taxi, Bus, Müllwagen und ihre Höfe
+- `public/rides.js`: Taxis, Busse und Müllwagen unterwegs
 
 ## Quellen
 Straßen und Gebäude: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles, Daten von OpenStreetMap. Länder und Städte: Natural Earth (gemeinfrei). Kartenprogramm: MapLibre GL JS. Symbole: Lucide. Schrift: Rubik.

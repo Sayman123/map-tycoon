@@ -280,3 +280,5 @@ body[data-hint=build] #bar [data-v=build]::after, body[data-hint=firms] #bar [da
 .day { display: flex; gap: 2px; height: 58px; align-items: flex-end; margin-top: 6px; } .day i { flex: 1; height: 100%; display: flex; align-items: flex-end; background: #f2f6f8; border-radius: 3px; } .day i.n { background: #e4e9f3; } .day u { display: block; width: 100%; background: #f2b01e; border-radius: 3px; min-height: 0; } .day i.n u { background: #5f6fb0; } .day i.now { box-shadow: 0 0 0 2px var(--ink, #12324a); }
 .hoursaxis { display: flex; justify-content: space-between; font-size: 12px; color: var(--soft); margin: 4px 0 10px; }
 .choice + .sub { margin-top: 8px; }
+/* Eigene Buslinie */
+.busline { display: flex; align-items: center; height: 46px; margin: 8px 6px 4px; } .busline i { flex: 1; position: relative; height: 5px; background: var(--red, #d93a26); } .busline i:last-child { flex: 0 0 0; } .busline u { position: absolute; left: 0; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: #fff; border: 5px solid var(--red, #d93a26); transform: scale(var(--s)); box-sizing: border-box; }

@@ -135,7 +135,7 @@ const Cargo = (() => {
     for (const t of trucks.values()) if (!live.has(t.id) && !t.done) { t.done = true; if (t.mode === 'los' || t.mode === 'hof') { drop(t); if (!t.way) trucks.delete(t.id); } }
   }
   function drop(t) { const S = Life.sim; if (t.car) { const c = t.car; t.car = null; if (!c.there) { c.dead = true; const i = S.cars.indexOf(c); if (i >= 0) { S.cars.splice(i, 1); S.drop(c); } } } const i = S.parked.indexOf(t.stand); if (i >= 0) S.parked.splice(i, 1); t.stand = null; }
-  function moved() { nets = []; for (const t of trucks.values()) { t.car = null; t.stand = null; t.way = null; t.retry = 0; } Courier.moved(); }
+  function moved() { nets = []; for (const t of trucks.values()) { t.car = null; t.stand = null; t.way = null; t.retry = 0; } Courier.moved(); Rides.moved(); }
   function plan(t, from, to, dest) { if (t.retry > performance.now()) return false; t.retry = performance.now() + 2500; t.way = path(from, to, dest); if (!t.way) return false; const q = at(t.way, 0), g = gate(from); t.yard = g.yard && line([...g.yard, [(g.yard[3][0] + q[0]) / 2 + q[2] * 1.5, (g.yard[3][1] + q[1]) / 2 + q[3] * 1.5], [q[0] + q[2] * 5, q[1] + q[3] * 5]]); if (GameMap.reroute) GameMap.reroute(); return true; }
   const line = (pts) => { const cum = Traffic.measure(pts); return { pts, cum, len: cum[cum.length - 1] }; };
   function progress(t) { t.s = Math.max(t.s, t.car.prog); }
@@ -181,7 +181,7 @@ const Cargo = (() => {
   function park(t) { const w = t.way, q = at(w, w.len), o = w.side; set(t, [q[0] - q[2] * t.hgv.L / 2 + q[3] * o, q[1] - q[3] * t.hgv.L / 2 - q[2] * o], q[2], q[3]); const S = Life.sim; if (!t.stand || !S.parked.includes(t.stand)) { t.stand = { x: t.x, y: t.y, dx: t.dx, dy: t.dy, L: t.hgv.L, W: t.hgv.W }; S.parked.push(t.stand); } }
   const LOAD = 8, UNLOAD = 22;
   function step(dt, live) {
-    if (!Life.anchor || !world) return; const T = now(); Courier.step(dt, live);
+    if (!Life.anchor || !world) return; const T = now(); Courier.step(dt, live); Rides.step(dt, live);
     for (const t of trucks.values()) {
       const s = t.ship; if (!live && t.car) { progress(t); drop(t); }
       if (t.mode === 'los') {
@@ -198,7 +198,7 @@ const Cargo = (() => {
       }
     }
   }
-  function draw(add, man, box) { for (const t of trucks.values()) if (t.x !== undefined && t.way) { t.z += (Life.height(t.x, t.y) - t.z) * 0.2; add(t.x, t.y, t.z, t.yaw, t.color, t.logo, t.kind); crew(t, man, box); } Courier.draw(add, man, box); }
+  function draw(add, man, box, prop) { for (const t of trucks.values()) if (t.x !== undefined && t.way) { t.z += (Life.height(t.x, t.y) - t.z) * 0.2; add(t.x, t.y, t.z, t.yaw, t.color, t.logo, t.kind); crew(t, man, box); } Courier.draw(add, man, box); Rides.draw(add, man, box, prop); }
   const where = (id) => { const t = trucks.get(id); return t && t.way && t.x !== undefined && Life.anchor ? Life.lngLat(t.x, t.y) : null; };
   /** Der Weg, der noch vor dem LKW liegt, vom Ziel zum LKW. [] = schon da, null = kein Straßenweg bekannt. */
   const trail = (id) => {
@@ -214,7 +214,7 @@ const Cargo = (() => {
     const part = Math.max(0, t.s) / t.way.len; return { text: t.s <= 0 ? 'wird beladen' : 'unterwegs', left: (t.way.len - Math.max(0, t.s)) / 7 + UNLOAD + (t.s <= 0 ? LOAD - Math.min(LOAD, t.age || 0) : 0), part };
   }
 
-  function setWorld(w, id) { world = w; me = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; logos[p.id] = p.logo; }); Courier.setWorld(w, id); }
+  function setWorld(w, id) { world = w; me = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; logos[p.id] = p.logo; }); Courier.setWorld(w, id); Rides.setWorld(w, id); }
   function start(m) { map = m; let news = true; map.on('data', (e) => { if (e.sourceId === 'osm' && e.tile) news = true; }); map.on('moveend', () => { news = true; }); setInterval(() => { if (map.isMoving()) return; if (news && map.isSourceLoaded('osm')) { news = false; read(); } settle(); }, 700); }
-  return { net, drive, park, drop, CAR, color: (id) => hex(colors[id] || '#d93a26'), logo: (id) => logos[id], ground, rival, roads, rails, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return Courier.tours.size > 0; }, set act(f) { act = f; }, set towns(l) { towns = l; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
+  return { net, drive, park, drop, CAR, color: (id) => hex(colors[id] || '#d93a26'), logo: (id) => logos[id], ground, rival, roads, rails, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return Courier.tours.size + Rides.tours.size > 0; }, set act(f) { act = f; }, set towns(l) { towns = l; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
 })();

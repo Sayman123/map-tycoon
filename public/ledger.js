@@ -2,11 +2,11 @@
    Gezählt wird nur das laufende Geschäft. Bauen und Kaufen sind keine Kosten, sie stecken weiter im Vermögen. */
 (function (root, factory) { if (typeof module !== 'undefined' && module.exports) module.exports = factory(); else root.Ledger = factory(); })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const INCOME = { laden: 'Läden', freizeit: 'Freizeit', strom: 'Strom und Wasser', werk: 'Fabriken und Rohstoffe', reise: 'Häfen und Flughäfen', miete: 'Mieten', fuhr: 'Fuhrpark', boerse: 'Börse', gross: 'Großkunden', auftrag: 'Aufträge und Belohnungen' };
+  const INCOME = { laden: 'Läden', freizeit: 'Freizeit', strom: 'Strom und Wasser', werk: 'Fabriken und Rohstoffe', reise: 'Häfen und Flughäfen', miete: 'Mieten', fuhr: 'Fuhrpark', dienst: 'Dienste', boerse: 'Börse', gross: 'Großkunden', auftrag: 'Aufträge und Belohnungen' };
   const COSTS = { ware: 'Ware und Lieferung', lohn: 'Löhne', energie: 'Strom', haus: 'Unterhalt', zins: 'Zinsen', strafe: 'Vertragsstrafen' };
   return function (K) {
     const { TYPES, DAY_MS, owned, netWorth } = K, BEAT = 20000, KEEP = 90, DAYS = 14, WEEK = 7, day = (now) => Math.floor(now / DAY_MS);
-    const kind = (b) => { const t = TYPES[b.type]; return t.fleet ? 'fuhr' : t.line ? 'reise' : t.rent ? 'miete' : t.guests ? 'freizeit' : t.sell ? 'laden' : t.power || t.charge || (t.out && (t.out.strom || t.out.wasser)) ? 'strom' : 'werk'; };
+    const kind = (b) => { const t = TYPES[b.type]; return t.fleet ? 'fuhr' : t.svc ? 'dienst' : t.line ? 'reise' : t.rent ? 'miete' : t.guests ? 'freizeit' : t.sell ? 'laden' : t.power || t.charge || (t.out && (t.out.strom || t.out.wasser)) ? 'strom' : 'werk'; };
     const add = (o, k, sum) => { o[k] = (o[k] || 0) + sum; };
     const book = (p) => p.book || (p.book = { in: {}, out: {}, line: [], days: [] }), page = (b) => b.book || (b.book = { in: 0, out: 0, days: [] });
     /** Einnahme verbuchen. Ohne eigene Art zählt sie zur Branche der Firma. */

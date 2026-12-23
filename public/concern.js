@@ -11,8 +11,8 @@
     const RANKS = [
       { name: 'Straßenverkäufer', worth: 0, firms: 0, open: ['eiswagen', 'materialstand', 'brunnen'] },
       { name: 'Kleinunternehmer', worth: 4000, firms: 2, reward: 300, open: ['kiosk', 'stromspeicher', 'solar', 'wind1', 'mietshaus', 'bauernhof', 'milchhof', 'tankstelle', 'haltestelle', 'spielplatz'] },
-      { name: 'Ladenbesitzer', worth: 10000, firms: 3, reward: 800, open: ['sneakerladen', 'baumarkt', 'eisfabrik', 'wasserwerk', 'forst', 'lager', 'solar2', 'zentrale', 'restaurant', 'festplatz', 'biogas', 'park', 'betriebshof'] },
-      { name: 'Geschäftsführer', worth: 35000, firms: 5, reward: 2500, open: ['supermarkt', 'moebelhaus', 'lebensmittelfabrik', 'weberei', 'mine', 'baumwollfeld', 'kautschukplantage', 'ladepark', 'wind', 'kino', 'hotel', 'wasserkraft', 'schule', 'paketzentrum'] },
+      { name: 'Ladenbesitzer', worth: 10000, firms: 3, reward: 800, open: ['sneakerladen', 'baumarkt', 'eisfabrik', 'wasserwerk', 'forst', 'lager', 'solar2', 'zentrale', 'restaurant', 'festplatz', 'biogas', 'park', 'betriebshof', 'taxizentrale'] },
+      { name: 'Geschäftsführer', worth: 35000, firms: 5, reward: 2500, open: ['supermarkt', 'moebelhaus', 'lebensmittelfabrik', 'weberei', 'mine', 'baumwollfeld', 'kautschukplantage', 'ladepark', 'wind', 'kino', 'hotel', 'wasserkraft', 'schule', 'paketzentrum', 'muellabfuhr', 'busbahnhof', 'recyclinghof'] },
       { name: 'Fabrikant', worth: 120000, firms: 8, factories: 1, reward: 8000, open: ['stahlwerk', 'sneakerfabrik', 'moebelfabrik', 'solar3', 'wind3', 'hafen', 'autohaus', 'autofabrik', 'riesenrad', 'gaskraft', 'wohnturm'] },
       { name: 'Großunternehmer', worth: 400000, firms: 12, fame: 30, reward: 25000, open: ['flughafen', 'freizeitpark', 'opernhaus', 'solarturm', 'bueroturm'], text: 'Du kannst ganze Rivalen übernehmen.' },
       { name: 'Konzernchef', worth: 1.5e6, firms: 16, lands: 3, reward: 90000, open: ['stadion', 'statue'], text: 'Fernsehwerbung für deine Marke auf der ganzen Welt.' },

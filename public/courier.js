@@ -1,12 +1,12 @@
 /* Paketboten: Lieferwagen vom Paketzentrum fahren von Haus zu Haus, jemand trägt das Paket zur Tür. Nutzt Straßen und Fahrweise aus cargo.js. */
 'use strict';
 const Courier = (() => {
-  const MOST = 3, STOPS = 6, tours = new Map(), left = [], at = (l, s) => Traffic.at(l, s, [0, 0, 0, 0]); let world = null, me = null, houses = null, stamp = '', next = 0;
+  const MOST = 3, STOPS = 6, tours = new Map(), left = [], at = (l, s) => Traffic.at(l, s, [0, 0, 0, 0]); let world = null, me = null; const houses = new Map(); let stamp = '', next = 0;
   const near = (b) => Life.anchor && Engine.distKm(b.pos, [Life.anchor.c.lng, Life.anchor.c.lat]) < 1.4;
   function setWorld(w, id) { world = w; me = id; }
   /** Wohnhäuser rund um das Paketzentrum, die schon auf der Karte geladen sind. */
   function homes(b) {
-    const key = b.id + GameMap.houseRev; if (stamp !== key) { stamp = key; houses = GameMap.housesNear(b.pos, 0.55).filter((h) => !h.shop && h.lit > 0.2 && h.height < 45 && !h.base).map((h) => ({ pos: h.pos, ring: h.ring })); } return houses;
+    const key = b.id + GameMap.houseRev; if (stamp !== GameMap.houseRev) { stamp = GameMap.houseRev; houses.clear(); } if (!houses.has(key)) houses.set(key, GameMap.housesNear(b.pos, 0.55).filter((h) => !h.shop && h.lit > 0.2 && h.height < 45 && !h.base).map((h) => ({ pos: h.pos, ring: h.ring }))); return houses.get(key);
   }
   /** Der Punkt der Hauswand, der am nächsten an der Straße liegt. */
   function wall(ring, p) {
@@ -60,5 +60,5 @@ const Courier = (() => {
   function moved() { left.length = 0; stamp = ''; for (const t of tours.values()) Cargo.drop(t); tours.clear(); next = performance.now() + 1500; }
   /** Wo gerade ein Wagen dieses Paketzentrums unterwegs ist. */
   const where = (id) => { for (const t of tours.values()) if (t.b.id === id && t.x !== undefined) return Life.lngLat(t.x, t.y); return null; };
-  return { setWorld, step, draw, moved, where, get tours() { return tours; } };
+  return { homes, wall, setWorld, step, draw, moved, where, get tours() { return tours; } };
 })();
