@@ -1,11 +1,12 @@
 {
-  "version": "0.14.0",
-  "file": "game-0.14.0.json.gz",
-  "size": 1647076,
-  "sha256": "df4fb3e5d8c37b4ee97fe141a5efb1c4d676b608a4508a612015a3123acc707c",
+  "version": "0.15.0",
+  "file": "game-0.15.0.json.gz",
+  "size": 1665473,
+  "sha256": "31d8393ecdf4228d050f1f299b057bb90ae41325425663377093e75a2de6655d",
   "notes": [
-    "Neue Branchen: Restaurant, Kino, Hotel, Tankstelle, Autohaus, Freizeitpark und Stadion mit Spieltagen",
-    "Fünf Wahrzeichen, die es nur einmal auf der Welt gibt und die Touristen anlocken",
-    "Autofabrik: baue eigene Autos für dein Autohaus"
+    "Jahreszeiten: Schnee, Herbstlaub und Blüten, dazu ändert sich, was die Leute kaufen",
+    "Fünf Feste mit geschmückten Läden und Feuerwerk an Silvester",
+    "Festplatz, der im Winter zum Weihnachtsmarkt wird",
+    "Börse: Anteile an Rivalen kaufen, mitverdienen und ganze Firmen übernehmen"
   ]
 }

@@ -22,6 +22,6 @@ const Tower = (() => {
   }
   for (let n = 1; n <= 12; n++) { let v; Buildings.LIST['zentrale' + n] = () => v || (v = build(n)); } Buildings.LIST.zentrale = Buildings.LIST.zentrale5;
   /** Welches Modell eine Firma gerade hat. */
-  const model = (b) => (b.type === 'zentrale' ? 'zentrale' + (b.stage || 1) : b.type);
+  const model = (b, now) => (b.type === 'zentrale' ? 'zentrale' + (b.stage || 1) : b.type === 'festplatz' && now ? Festive.model(b.pos, now) : b.type);
   return { model };
 })();

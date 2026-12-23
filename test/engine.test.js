@@ -287,3 +287,16 @@ test('Freizeit und Wahrzeichen: Gäste, Verbrauch, nur einmal auf der Welt, Tour
   no(E.command(w, a, 'build', { type: 'riesenrad', pos: MUC }), /nur einmal/);
   const s = ok(E.command(w, a, 'build', { type: 'stadion', pos: [BERLIN[0], BERLIN[1] + 0.01] })).id; let sum = 0; for (let i = 0; i < 300; i++) sum += E.leisure.rhythm(w.buildings[s], w.now + i * 1000).f; assert.ok(Math.abs(sum / 300 - 1) < 0.02);
 });
+test('Jahreszeiten und Feste: Südhalbkugel, Tropen, Nachfrage', () => {
+  const C = E.calendar, day = (y) => T0 + ((y - C.at(T0) + 1) % 1) * C.YEAR; assert.ok(Math.abs(C.at(T0) - 0.47) < 0.01);
+  assert.equal(C.season(BERLIN, day(0.05)), 'winter'); assert.equal(C.season([151.2, -33.9], day(0.05)), 'sommer'); assert.equal(C.season([101.7, 3.2], day(0.05)), 'tropen');
+  assert.equal(C.festival(day(0.95)), 'advent'); assert.equal(C.festival(day(0.003)), 'silvester'); assert.equal(C.festival(day(0.4)), ''); assert.ok(C.left('silvester', day(0.003)) > 0);
+  assert.ok(C.boost(BERLIN, day(0.5)).eis > 1.5 && C.boost(BERLIN, day(0.1)).eis < 0.7); assert.ok(C.snow(BERLIN, day(0)) > 0.8 && C.snow(BERLIN, day(0.5)) === 0 && C.snow([12.5, 41.9], day(0)) === 0);
+});
+test('Börse: kaufen, Gewinnanteil, verkaufen ohne Gewinn aus dem Nichts, alles kaufen übernimmt', () => {
+  const w = fresh(), a = player(w, 'Anna'), b = player(w, 'Ben'), p = w.players[a]; for (const q of [a, b]) Object.assign(w.players[q], { starter: false, cash: 1e7, goal: 99 });
+  const c0 = p.cash; ok(E.command(w, a, 'buyShares', { id: 'r1', n: 40 })); assert.ok(p.cash < c0 - 1000); const worth = E.stocks.worth(w, p); assert.ok(worth > 0); ok(E.command(w, a, 'sellShares', { id: 'r1', n: 40 })); assert.ok(p.cash < c0); assert.equal(p.shares.r1, undefined);
+  ok(E.command(w, a, 'buyShares', { id: 'r2', n: 10 })); ok(E.command(w, b, 'buyShares', { id: 'r2', n: 100 })); assert.equal(w.players[b].shares.r2, 90); no(E.command(w, b, 'buyShares', { id: 'r2', n: 1 }), /vergeben/);
+  const c1 = w.players[b].cash; run(w, 2); assert.ok(w.players[b].cash > c1); assert.ok(w.stocks.r2.h.length > 24);
+  const r = ok(E.command(w, a, 'buyShares', { id: 'r3', n: 100 })); assert.ok(r.all); assert.equal(w.rivals.r3.by, a); no(E.command(w, a, 'buyShares', { id: 'r3', n: 1 }), /nicht mehr/);
+});

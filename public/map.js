@@ -33,6 +33,12 @@ const GameMap = (() => {
   const REAL = { walkway: [wide(Traffic.WALKWAY * 2), 0], street: [wide(0), 0.6], main: [wide(0), 1], primary: [wide(0), 1.4], motorway: [wide(0), 1.6], path: [2, 0.4], lane: [0.16, 0] };
   const lineWidth = (id, lat) => ['interpolate', ['exponential', 2], ['zoom'], ...(id === 'walkway' || id === 'lane' ? [] : [6, REAL[id][1] * 0.4, 11, REAL[id][1]]), ...metres(REAL[id][0], lat)];
   const road = (id, cls, color, w, minzoom) => ({ id, type: 'line', source: 'osm', 'source-layer': 'transportation', minzoom, filter: ['all', ['in', ['get', 'class'], ['literal', cls]], ['!=', ['get', 'brunnel'], 'tunnel'], ['!', ['in', ['get', 'subclass'], ['literal', ['platform', 'corridor', 'cycleway']]]]], layout: { 'line-cap': id === 'lane' ? 'butt' : 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': lineWidth(id, 50) } });
+  // Farben des Bodens je nach Jahreszeit: [normal, Herbst, Winter]
+  const GROUND = { ground: ['#e6ebc6', '#e8dfb8', '#f2f5f6'], wood: ['#b5d294', '#dcb673', '#d5e2da'], grass: ['#d2e4a8', '#e0d79c', '#eef4f3'], park: ['#bcdb98', '#dbc684', '#e2ece6'], living: ['#ece7d6', '#ece3cd', '#f3f4f4'], work: ['#e6dcd6', '#e6dcd0', '#edeef0'] }; let yearKey = '0,0';
+  function paintYear([snow, fall]) {
+    const q = map.getZoom() < 8 ? [0, 0] : [snow, fall].map((v) => Math.round(v * 5) / 5), k = q.join(); if (k === yearKey) return; yearKey = k; const H = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+    for (const id in GROUND) { const [a, b, c] = GROUND[id].map(H); map.setPaintProperty(id, id === 'ground' ? 'background-color' : 'fill-color', 'rgb(' + mix(mix(a, b, q[1]), c, q[0]).map(Math.round).join() + ')'); }
+  }
   let lat0 = 50;
   function fitRoads() { const l = map.getCenter().lat; if (map.getZoom() < 12.5 || Math.abs(Math.cos(l * Math.PI / 180) / Math.cos(lat0 * Math.PI / 180) - 1) < 0.02) return; lat0 = l; for (const id in REAL) map.setPaintProperty(id, 'line-width', lineWidth(id, l)); }
   const near = (far, close) => ['interpolate', ['linear'], ['zoom'], 14.6, far, 16, close];
@@ -307,5 +313,5 @@ const GameMap = (() => {
     if (on && !map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>' });
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.2 } : null);
   }
-  return { housesNear, freeShops, get houseRev() { return houseRev; }, KIND, kinds, under, reach, get kindsOn() { return kindsOn; }, init, range, setWorld, setShips, reroute, pop, ghost, fly, idle, terrain, get map() { return map; } };
+  return { paintYear, housesNear, freeShops, get houseRev() { return houseRev; }, KIND, kinds, under, reach, get kindsOn() { return kindsOn; }, init, range, setWorld, setShips, reroute, pop, ghost, fly, idle, terrain, get map() { return map; } };
 })();

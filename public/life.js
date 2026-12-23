@@ -8,7 +8,7 @@ const Life = (() => {
 
   // ---------- Zeichnen ----------
   const VS = `#version 300 es
-  in vec3 p; in vec3 n; in vec3 c; in float part; in vec4 a; in vec2 b; in vec3 t; in vec3 u; uniform mat4 m; uniform float pivot, spin, night, glow; uniform vec3 tint; out vec4 col;
+  in vec3 p; in vec3 n; in vec3 c; in float part; in vec4 a; in vec2 b; in vec3 t; in vec3 u; uniform mat4 m; uniform float pivot, spin, night, glow; uniform vec3 tint, year; out vec4 col;
   void turn(inout vec3 q, inout vec3 k, float w, float h){ float s=sin(w),o=cos(w); q=vec3(q.x,q.y*o-(q.z-h)*s,h+q.y*s+(q.z-h)*o); k=vec3(k.x,k.y*o-k.z*s,k.y*s+k.z*o); }
   void main(){ vec3 q=p, k=n; float g=b.y;
     if(part>5.5){ float f=part<6.5?g:g+3.1416; turn(q,k,-(.12+.75*max(0.,sin(f+1.9)))*step(.001,abs(g)),.45); turn(q,k,sin(f)*.52,.88); }
@@ -24,7 +24,10 @@ const Life = (() => {
     else if(c.x<-4.5) col=vec4(mix(vec3(.93,.95,.93)*l*tint,vec3(1.,.88,.6),night),1.);
     else if(c.x<-3.5) col=vec4(mix(mix(vec3(.10,.15,.20),vec3(.62,.76,.84),clamp(k.z*.75+d*.35,0.,1.))*tint,vec3(1.,.80,.46),night*glow),1.);
     else if(c.x<-2.5) col=vec4(vec3(.05,.09,.13)*c.y,c.y);
-    else { vec3 z=c.x<-1.5?u:c.x<-.5?t:c; col=vec4(min(vec3(1.),z*l+(c.x<-.5&&c.x>-1.5?pow(d,14.)*.22:0.))*tint,1.); }
+    else { vec3 z=c.x<-1.5?u:c.x<-.5?t:c;
+      // year: x = Schnee, y = Herbstlaub, z = Blüte
+      if(c.x>=0.&&c.g>c.r*1.06&&c.g>c.b*1.2){ float h=.5+.5*sin(q.x*.33+q.y*.27+q.z*.2), tree=1.-smoothstep(.70,.77,c.g); vec3 f=mix(vec3(.80,.33,.13),vec3(.95,.70,.20),h); z=mix(z,mix(mix(z,vec3(.80,.72,.42),.55),f*(.75+c.g*.5),tree),year.y); z=mix(z,vec3(1.,.74,.84),year.z*tree*step(.62,h)*.85); }
+      z=mix(z,vec3(1.,1.02,1.06),year.x*smoothstep(.35,.8,k.z)*.88); col=vec4(min(vec3(1.),z*l+(c.x<-.5&&c.x>-1.5?pow(d,14.)*.22:0.))*tint,1.); }
     gl_Position=m*vec4(q,1.); }`;
   const FS = `#version 300 es
   precision mediump float; in vec4 col; out vec4 o; void main(){ o=col; }`;
@@ -79,7 +82,7 @@ const Life = (() => {
       map = m; gl = g; prog = gl.createProgram();
       for (const [k, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const s = gl.createShader(k); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn('Shader:', gl.getShaderInfoLog(s)); gl.attachShader(prog, s); }
       ['p', 'n', 'c', 'part', 'a', 'b', 't', 'u'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog);
-      loc = { m: gl.getUniformLocation(prog, 'm'), pivot: gl.getUniformLocation(prog, 'pivot'), spin: gl.getUniformLocation(prog, 'spin'), night: gl.getUniformLocation(prog, 'night'), glow: gl.getUniformLocation(prog, 'glow'), tint: gl.getUniformLocation(prog, 'tint') }; Facade.init(gl); Decals.init(gl);
+      loc = { m: gl.getUniformLocation(prog, 'm'), pivot: gl.getUniformLocation(prog, 'pivot'), spin: gl.getUniformLocation(prog, 'spin'), night: gl.getUniformLocation(prog, 'night'), glow: gl.getUniformLocation(prog, 'glow'), tint: gl.getUniformLocation(prog, 'tint'), year: gl.getUniformLocation(prog, 'year') }; Facade.init(gl); Decals.init(gl);
       const M = Models, make = { eiswagen: M.iceTruck(), stromspeicher: M.storage(), brunnen: M.well(), front: M.front(), sign: M.sign(), crate: M.crate(), mast: M.mast(), spark: M.spark() };
       make.depot = M.depot(); make.clkw = M.lorry(); make.dlkw = M.lorry(true);
       for (const k in M.UNITS) make[k] = M.UNITS[k]();
@@ -95,15 +98,16 @@ const Life = (() => {
       if (now - turned > 1000) follow();
       const M = args.defaultProjectionData.mainMatrix, [ax, ay] = anchor.m, m = new Float32Array(16);
       for (let r = 0; r < 4; r++) { m[r] = M[r] * unit; m[4 + r] = -M[4 + r] * unit; m[8 + r] = M[8 + r] * unit; m[12 + r] = M[r] * ax + M[4 + r] * ay + M[12 + r]; }
-      const sky = Sky.state; g.useProgram(prog); g.uniformMatrix4fv(loc.m, false, m); g.uniform3fv(loc.tint, Sky.on ? sky.tint : [1, 1, 1]); g.uniform1f(loc.night, sky.night); g.uniform1f(loc.glow, 1); g.disable(g.CULL_FACE);
+      const sky = Sky.state; g.useProgram(prog); g.uniformMatrix4fv(loc.m, false, m); g.uniform3fv(loc.tint, Sky.on ? sky.tint : [1, 1, 1]); g.uniform1f(loc.night, sky.night); g.uniform3fv(loc.year, year); g.uniform1f(loc.glow, 1); g.disable(g.CULL_FACE);
       if (live && zoom > 15.4) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); if (marks && marks.count) draw(marks, marks.one); for (const k of ['carShadow', 'lkwShadow', 'manShadow']) if (moving[k]) draw(meshes[k], moving[k]); if (sky.night > 0.05) { if (lights.n) draw(meshes.lampLight, lights); if (doorLights.n) draw(meshes.lampLight, doorLights); if (moving.beamLight) draw(meshes.beamLight, moving.beamLight); } g.depthMask(true); }
       if (zoom > WINZ && Facade.count) { Facade.draw(m, sky.tint, sky.night, clock); g.useProgram(prog); }
       g.disable(g.BLEND); for (const k in statics) if (statics[k].n) draw(ready(k), statics[k]); if (plans) drawPlan(g, m, Sky.on ? sky.tint : [1, 1, 1]);
-      if (live && zoom > 15.4 && lamps.n) draw(meshes.lamp, lamps); g.uniform1f(loc.glow, 0);
+      if (live && zoom > 15.4 && lamps.n) draw(meshes.lamp, lamps); g.uniform1f(loc.glow, 0); g.uniform3f(loc.year, 0, 0, 0);
       if (live) for (const k in moving) if (!/Shadow$|Light$/.test(k)) draw(meshes[k], moving[k]);
       if (zoom > 14.8) { Decals.draw(m, Sky.on ? sky.tint : [1, 1, 1], sky.night, live ? ['fest', 'tuer', 'lkw'] : ['fest', 'tuer']); g.useProgram(prog); }
       if (wires && wires.count && zoom > 14.6) draw(wires, wires.one); g.enable(g.BLEND);
       if (live && zoom > 15) { sparks.n = 0; sparks.dirty = true; Power.flow(clock + now - clockAt, dt, local(map.getCenter()), 500 * 2 ** Math.max(0, 16.5 - zoom), (x, y, z, s, c) => sparks.add(x, y, z, 0, s * clamp(1.5 + (17.5 - zoom) * 0.7, 1, 3.6), 0, c), (k) => meshes[k].pivot || 10); if (sparks.n) { g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); draw(meshes.spark, sparks); g.depthMask(true); } }
+      if (live && party === 'silvester' && zoom > 13.5) { boom.n = 0; boom.dirty = true; Festive.sparks(now / 1000, local(map.getCenter()), (x, y, z, s, c) => boom.add(x, y, z, 0, s * clamp(1 + (17 - zoom) * 0.35, 0.8, 2.2), 0, c)); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE); g.depthMask(false); draw(meshes.spark, boom); g.depthMask(true); }
       g.bindVertexArray(null); if (active()) later();
     },
   };
@@ -128,7 +132,12 @@ const Life = (() => {
     for (let y = y0 + 1.8; y < y1 - 1.4; y += 2.7) for (let x = x0 + 1.9; x < x1 - 1.5; x += 2.75) if (free(x, y)) all.push([x * c - y * s, x * s + y * c, yaw]);
     const max = E.roofPanels(b), k = Math.max(1, all.length / max); return all.filter((_, i) => Math.floor(i / k) !== Math.floor((i - 1) / k));
   }
-  let shops = [], plans = null, wires = null, clockAt = 0; const sparks = new Batch();
+  let shops = [], plans = null, wires = null, clockAt = 0; const sparks = new Batch(), boom = new Batch();
+  // Jahreszeit am Ort: [Schnee, Herbstlaub, Blüte], dazu das laufende Fest. Ändert sich das Bild, wird neu geschmückt.
+  let year = [0, 0, 0], party = '', dress0 = '';
+  function calendar() {
+    if (!map) return; const c = map.getCenter(), pos = [c.lng, c.lat], now = clock + performance.now() - clockAt, C = E.calendar, l = C.leaves(pos, now); year = Sky.on ? [C.snow(pos, now), l.fall, l.bloom] : [0, 0, 0]; party = C.festival(now); const k = party + C.season(pos, now); if (k !== dress0) { dress0 = k; if (world) place(); } GameMap.paintYear(year);
+  }
   /** Kabel und Masten aller Stromspeicher in der Umgebung. */
   function cables() {
     const v = Power.place(world.buildings.filter((b) => b.units && ((b.units.length) || (b.poles || []).length) && local(b.pos).every((x) => Math.abs(x) < 5000)), local, lift, (x, y, z, yaw, b) => put(statics, 'mast').add(x, y, z, yaw, 1, 0, hex(b.owner === E.NPC ? GameMap.KIND.gewerbe : colors[b.owner] || '#d93a26')));
@@ -163,7 +172,7 @@ const Life = (() => {
       const c = hex(b.owner === E.NPC ? GameMap.KIND.gewerbe : colors[b.owner] || '#d93a26'), z = lift(b.pos), big = 1 + (b.level - 1) * 0.08, t = E.TYPES[b.type], was = old.get(b.id), base = { b, z, color: c, slots: was ? was.slots : [], pull: was && was.b.pos[0] === b.pos[0] && was.b.pos[1] === b.pos[1] ? was.pull : E.siteInfo(b.pos).demand * Math.sqrt(b.level) };
       if (b.type === 'eiswagen') { put(statics, 'eiswagen').add(p[0], p[1], z, Math.PI / 2, 1.25 * big, 0, c); shops.push(Object.assign(base, { door: [p[0], p[1] - 2.9 * big], open: true, out: [0, -1] })); if (logos[b.owner]) post(p[0] + 4 * big, p[1] - 2 * big, z, c, logos[b.owner], 1); }
       else {
-        if (!b.house && has(b.type)) { put(statics, Tower.model(b)).add(p[0], p[1], z, 0, big, 0, c); if (logos[b.owner]) { const [hw, hd] = E.spaceOf(b.type, b.level); const k = hw > 20 ? 2 : hw > 8 ? 1.4 : 1; post(p[0] - hw + 1.2 * k, p[1] - hd + k, z, c, logos[b.owner], k); } }
+        if (!b.house && has(b.type)) { put(statics, Tower.model(b, clock)).add(p[0], p[1], z, 0, big, 0, c); if (logos[b.owner]) { const [hw, hd] = E.spaceOf(b.type, b.level); const k = hw > 20 ? 2 : hw > 8 ? 1.4 : 1; post(p[0] - hw + 1.2 * k, p[1] - hd + k, z, c, logos[b.owner], k); } }
         if ((t.sell || t.guests) && b.owner !== E.NPC) shops.push(Object.assign(base, t.mobile || !b.house && !E.needsHouse(t) ? { door: [p[0], p[1] - (t.mobile ? 3.4 : E.SPACE[b.type][1] * 0.9) * big], open: true, out: [0, -1] } : { door: null, open: false, at: p }));
       }
       if (b.roof && b.house) for (const q of roofSpots(b)) put(statics, 'roof' + b.roof).add(q[0], q[1], z + b.house.height + 0.8, q[2], 1, 0, c);
@@ -229,6 +238,7 @@ const Life = (() => {
       else if (!s.door) { s.door = [s.at[0], s.at[1] - 5]; s.out = [0, -1]; s.open = true; }
       s.road = sim.nearest(s.door) || s.road; if (s.b.my ? s.b.my.on : true) doorLights.add(s.door[0] + s.out[0] * 2, s.door[1] + s.out[1] * 2, s.z, 0, 1.25, 0, s.color);
     }
+    if (party) for (const s of shops) if (s.road && s.out && s.b.owner !== E.NPC) { const o = s.out, far = s.b.house ? 1.5 : 0.6, w = s.b.house ? 2.9 : 3.4, yaw = Math.atan2(o[0], -o[1]); for (const q of [-1, 1]) put(statics, 'deko_' + party).add(s.door[0] + o[0] * far - o[1] * w * q, s.door[1] + o[1] * far + o[0] * w * q, s.z, yaw, 1.1, 0, s.color); }
     Decals.set('tuer', P);
   }
 
@@ -290,7 +300,7 @@ const Life = (() => {
     if (map.getZoom() < CARZ || !map.getSource('osm') || map.isMoving()) return;
     windows(); const m = local(c), wide = map.getZoom() < 15.8 ? 1 : 0, S = wide ? 260 : 170, key = Math.round(m[0] / S) + ',' + Math.round(m[1] / S) + ',' + wide + Cargo.near([c.lng, c.lat], wide ? 850 : 600); if (sim.road && sim.lanes.length && key === sig) return; sig = key; roads(); map.triggerRepaint();
   }
-  function start(m) { Cargo.start(m); Sky.start(m, 'routes'); m.addLayer(layer, 'routes'); m.addLayer(Sky.drops, 'routes'); sharp(); m.on('moveend', look); setInterval(look, 700); }
+  function start(m) { Cargo.start(m); Sky.start(m, 'routes'); m.addLayer(layer, 'routes'); m.addLayer(Sky.drops, 'routes'); sharp(); m.on('moveend', look); setInterval(() => { look(); calendar(); }, 700); }
   return {
     crowd: () => 1, set now(v) { clock = v; clockAt = performance.now(); Sky.now = v; }, get now() { return clock; }, local, merc: (x, y) => [(x - anchor.m[0]) / unit, -(y - anchor.m[1]) / unit], get anchor() { return anchor; }, get zoom() { return zoom; }, height: (x, y) => (hilly() ? height(x, y) : 0), door: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.door; }, out: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.out; }, clip, windows, start, setWorld, leave, facing, plan, later, get fps() { return Math.round(1000 / Math.max(frame, 1)); }, get level() { return level; }, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
     get sim() { return sim; }, lngLat: (x, y) => new maplibregl.MercatorCoordinate(anchor.m[0] + x * unit, anchor.m[1] - y * unit).toLngLat().toArray(), set level(v) { level = v; fixed = true; sharp(); }, get stats() { return { cars: sim.cars.length, people: sim.walkers.length, goal, level, ms: +frame.toFixed(1), inside: sim.walkers.filter((p) => p.hidden).length, lanes: sim.lanes.length, foot: sim.foot ? sim.foot.links.length : 0, shops: shops.filter((s) => s.open).length, customers: sim.walkers.filter((p) => p.free).length }; },

@@ -9,6 +9,7 @@
       const when = TYPES[b.type].guests.when;
       if (when === 'abend') { const h = ((now % DAY) / DAY * 24 + b.pos[0] / 15 + 24) % 24; return { f: 0.6 + 1.257 * Math.max(0, Math.cos((h - 21) / 12 * Math.PI)), text: h > 17 || h < 2 ? 'Abendvorstellung, jetzt ist es voll' : 'Abends kommen die meisten Gäste' }; }
       if (when === 'spiel') { const t = (now + hash('spiel' + b.id) * MATCH) % MATCH, on = t < PLAY; return { f: on ? MATCH / PLAY : 0, on, ms: on ? PLAY - t : MATCH - t }; }
+      if (when === 'fest') { const f = K.festival(now), s = K.season(b.pos, now); return { f: 1, text: f ? f + ', heute ist es voll' : { winter: 'Gerade ein Wintermarkt', fruehling: 'Gerade ein Frühlingsmarkt', sommer: 'Gerade ein Sommermarkt', herbst: 'Gerade ein Herbstmarkt', tropen: 'Gerade ein Straßenmarkt' }[s], busy: !!f }; }
       return { f: 1 };
     }
     /** Wahrzeichen in der Nähe, egal von wem. */

@@ -61,7 +61,7 @@ const Sky = (() => {
           in vec2 a; out vec2 geo; void main(){ geo=vec2((a.x-.5)*6.2831853,2.*atan(exp((.5-a.y)*6.2831853))-1.5707963); gl_Position=projectTile(a); }`, SHELL, ['u_projection_matrix', 'u_projection_fallback_matrix', 'u_projection_tile_mercator_coords', 'u_projection_clipping_plane', 'u_projection_transition', 'clouds', 'decl', 'hour', 'fade', 'dark']));
         g.activeTexture(g.TEXTURE0); paintClouds(); g.bindTexture(g.TEXTURE_2D, tex); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.useProgram(q.p); const u = q.u;
         g.uniformMatrix4fv(u.u_projection_matrix, false, P.mainMatrix); g.uniformMatrix4fv(u.u_projection_fallback_matrix, false, P.fallbackMatrix); g.uniform4f(u.u_projection_tile_mercator_coords, ...P.tileMercatorCoords); g.uniform4f(u.u_projection_clipping_plane, ...P.clippingPlane); g.uniform1f(u.u_projection_transition, P.projectionTransition);
-        const yd = (now / 86400000 + 10) % 365.25; g.uniform1f(u.decl, -23.44 * Math.PI / 180 * Math.cos(yd / 365.25 * 2 * Math.PI)); g.uniform1f(u.hour, ((now % E.DAY_MS) / E.DAY_MS * 24 - 12) * Math.PI / 12); g.uniform1f(u.fade, clamp((NEAR - z) / 2, 0, 1)); g.uniform1f(u.dark, 0.85 + 0.15 * step(6, NEAR, z)); g.uniform1i(u.clouds, 0);
+        g.uniform1f(u.decl, E.calendar.tilt(now)); g.uniform1f(u.hour, ((now % E.DAY_MS) / E.DAY_MS * 24 - 12) * Math.PI / 12); g.uniform1f(u.fade, clamp((NEAR - z) / 2, 0, 1)); g.uniform1f(u.dark, 0.85 + 0.15 * step(6, NEAR, z)); g.uniform1i(u.clouds, 0);
         g.bindVertexArray(shell.vao); g.drawArrays(g.TRIANGLES, 0, shell.n);
       }
       g.bindVertexArray(null);

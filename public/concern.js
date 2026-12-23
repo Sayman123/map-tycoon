@@ -11,7 +11,7 @@
     const RANKS = [
       { name: 'Straßenverkäufer', worth: 0, firms: 0, open: ['eiswagen', 'materialstand', 'brunnen'] },
       { name: 'Kleinunternehmer', worth: 4000, firms: 2, reward: 300, open: ['kiosk', 'stromspeicher', 'solar', 'wind1', 'mietshaus', 'bauernhof', 'milchhof', 'tankstelle'] },
-      { name: 'Ladenbesitzer', worth: 10000, firms: 3, reward: 800, open: ['sneakerladen', 'baumarkt', 'eisfabrik', 'wasserwerk', 'forst', 'lager', 'solar2', 'zentrale', 'restaurant'] },
+      { name: 'Ladenbesitzer', worth: 10000, firms: 3, reward: 800, open: ['sneakerladen', 'baumarkt', 'eisfabrik', 'wasserwerk', 'forst', 'lager', 'solar2', 'zentrale', 'restaurant', 'festplatz'] },
       { name: 'Geschäftsführer', worth: 35000, firms: 5, reward: 2500, open: ['supermarkt', 'moebelhaus', 'lebensmittelfabrik', 'weberei', 'mine', 'baumwollfeld', 'kautschukplantage', 'ladepark', 'wind', 'kino', 'hotel'] },
       { name: 'Fabrikant', worth: 120000, firms: 8, factories: 1, reward: 8000, open: ['stahlwerk', 'sneakerfabrik', 'moebelfabrik', 'solar3', 'wind3', 'hafen', 'autohaus', 'autofabrik', 'riesenrad'] },
       { name: 'Großunternehmer', worth: 400000, firms: 12, fame: 30, reward: 25000, open: ['flughafen', 'freizeitpark', 'opernhaus'], text: 'Du kannst ganze Rivalen übernehmen.' },
@@ -101,7 +101,7 @@
         for (const p of players) for (const s of shopsOf(w, p)) if (close(s, b) && goodsOf(s.type).some((g) => goods.includes(g))) { const k = mineStrength(w, p, s); sum += s.price; n++; if (k > best) { best = k; who = p; } top = Math.max(top, p.rank || 0); }
         if (!n) { b.price += (1 - b.price) * 0.3; b.weak = 0; continue; }
         const want = clamp(sum / n * (1 - 0.13 * RIVALS[rid].bite), 0.75, 1.3); b.price = +(b.price + (want - b.price) * 0.35).toFixed(3);
-        if (best > strength(b) * 1.5) b.weak = (b.weak || 0) + 1; else b.weak = Math.max(0, (b.weak || 0) - 1);
+        if (K.leads(w, rid)) { b.price = +(b.price + (1.05 - b.price) * 0.5).toFixed(3); b.weak = 0; continue; } if (best > strength(b) * 1.5) b.weak = (b.weak || 0) + 1; else b.weak = Math.max(0, (b.weak || 0) - 1);
         if (b.weak >= 12) { note(w, who.id, RIVALS[rid].name + ' gibt auf und schließt ' + b.name + '. Die Kunden kommen jetzt zu dir.', 'ziel'); who.fame = Math.min(100, (who.fame || 0) + 2); K.remove(w, b); continue; }
         if (b.level < Math.min(5, 1 + Math.floor(top / 2)) && w.rnd() < 0.02) { b.level++; w.rev++; }
       }
@@ -145,17 +145,22 @@
       takeOver(w, p, a) {
         if (!isRival(a.id) || w.rivals[a.id]) fail('Diese Firma gibt es nicht mehr.'); if (p.rank < 5) fail('Ganze Firmen übernehmen kannst du ab dem Rang ' + RANKS[5].name + '.');
         const l = branches(w, a.id).slice(); if (l.length < 2) fail('Diese Firma ist hier noch zu klein für eine Übernahme.'); if (owned(w, p.id).length + l.length > 150) fail('Mehr als 150 Firmen gehen nicht.');
-        pay(p, rivalPrice(w, a.id)); for (const b of l) { K.take(w, p, b); rename(b); } w.rivals[a.id] = { by: p.id, t: w.now }; p.fame = Math.min(100, p.fame + 15); w.rev++;
-        for (const q of Object.values(w.players)) { if (q.plan && q.plan.rival === a.id) delete q.plan; note(w, q.id, p.name + ' hat ' + RIVALS[a.id].name + ' übernommen!', 'ziel'); } return { n: l.length };
+        pay(p, takePrice(w, p, a.id)); return { n: swallow(w, p, a.id) };
       },
     };
+    /** Wer schon Anteile hat, zahlt bei der Übernahme nur noch den Rest. */
+    const takePrice = (w, p, rid) => Math.round(rivalPrice(w, rid) * (1 - ((p.shares && p.shares[rid]) || 0) / 100));
+    function swallow(w, p, rid) {
+      const l = branches(w, rid).slice(); for (const b of l) { K.take(w, p, b); rename(b); } K.closed(w, rid, p); w.rivals[rid] = { by: p.id, t: w.now }; p.fame = Math.min(100, p.fame + 15); w.rev++;
+      for (const q of Object.values(w.players)) { if (q.plan && q.plan.rival === rid) delete q.plan; note(w, q.id, p.name + ' hat ' + RIVALS[rid].name + ' übernommen!', 'ziel'); } return l.length;
+    }
     const rename = (b) => { b.name = TYPES[b.type].name + (b.city ? ' ' + b.city : ''); b.price = 1; delete b.weak; };
     /** Rivalen als Mitspieler für Karte und Liste. */
     const cast = (w) => Object.entries(RIVALS).filter(([rid]) => branches(w, rid).length).map(([rid, r]) => ({ id: rid, name: r.name, color: r.color, logo: r.logo, npc: true }));
     function view(w, p) {
       return { steps: steps(w, p, (p.rank || 0) + 1), pull: +(1 + (p.fame || 0) * 0.004).toFixed(2), adCost: Object.fromEntries(Object.keys(ADS).map((k) => [k, adCost(w, p, k)])),
-        rivals: Object.entries(RIVALS).map(([rid, r]) => { const l = branches(w, rid); return { id: rid, name: r.name, color: r.color, logo: r.logo, text: r.text, from: r.from, by: w.rivals[rid] && w.rivals[rid].by, cost: l.length > 1 ? rivalPrice(w, rid) : 0, list: l.map((b) => ({ id: b.id, price: +b.price.toFixed(2), weak: b.weak || 0 })) }; }) };
+        rivals: Object.entries(RIVALS).map(([rid, r]) => { const l = branches(w, rid); return { id: rid, name: r.name, color: r.color, logo: r.logo, text: r.text, from: r.from, by: w.rivals[rid] && w.rivals[rid].by, cost: l.length > 1 ? takePrice(w, p, rid) : 0, list: l.map((b) => ({ id: b.id, price: +b.price.toFixed(2), weak: b.weak || 0 })) }; }) };
     }
-    return { RANKS, LOGOS, ADS, RIVALS, rankFor, allowed, need, pull, field, pressure, step, view, cast, isRival, branchPrice, COMMANDS, settleIn };
+    return { RANKS, LOGOS, ADS, RIVALS, rankFor, allowed, need, pull, field, pressure, step, view, cast, isRival, branchPrice, swallow, COMMANDS, settleIn };
   };
 });
