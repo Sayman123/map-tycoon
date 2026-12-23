@@ -1,12 +1,11 @@
 {
-  "version": "0.26.0",
-  "file": "game-0.26.0.json.gz",
-  "size": 1805763,
-  "sha256": "e388e00120af99ff6a779559b07f40a673e783a7068c0c34c366e7b0b751fa51",
+  "version": "0.27.0",
+  "file": "game-0.27.0.json.gz",
+  "size": 1810679,
+  "sha256": "112d66084a736474bdf008913a1430b7c17a84e08670bfd7850cdadc8116ab0e",
   "notes": [
-    "Neuer Bau-Tab Dienste: Taxizentrale, Busbahnhof, Müllabfuhr und Recyclinghof",
-    "Eigene Buslinie: Haltestellen selbst aufstellen, Läden daran bekommen mehr Kunden",
-    "Müllwagen leeren sichtbar die Tonnen und liefern Altstoffe, daraus wird Stahl",
-    "Taxis holen Leute an der Haustür ab"
+    "Karten-Ansichten: ein Knopf rechts unten färbt die Karte ein",
+    "Sieh, wo viele Kunden sind, wer wo wohnt und wo Wind und Sonne stark sind",
+    "Sieh, welches Viertel dir gehört, welches Rivalen, und wo die Luft schmutzig ist"
   ]
 }

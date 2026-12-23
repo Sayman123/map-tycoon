@@ -282,3 +282,10 @@ body[data-hint=build] #bar [data-v=build]::after, body[data-hint=firms] #bar [da
 .choice + .sub { margin-top: 8px; }
 /* Eigene Buslinie */
 .busline { display: flex; align-items: center; height: 46px; margin: 8px 6px 4px; } .busline i { flex: 1; position: relative; height: 5px; background: var(--red, #d93a26); } .busline i:last-child { flex: 0 0 0; } .busline u { position: absolute; left: 0; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: #fff; border: 5px solid var(--red, #d93a26); transform: scale(var(--s)); box-sizing: border-box; }
+/* Karten-Ansichten */
+#lens { position: fixed; z-index: 3; right: 10px; bottom: 184px; display: flex; align-items: flex-end; gap: 8px; } #lens .eye { width: 44px; height: 44px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); display: grid; place-items: center; padding: 0; } #lens .eye svg { width: 23px; height: 23px; } #lens .eye.on { background: var(--ink); color: #fff; }
+#lens > div { background: var(--paper); border-radius: 18px; box-shadow: var(--shadow); padding: 7px; display: grid; gap: 2px; width: 262px; animation: lensin .18s ease-out; } #lens > div button { display: flex; align-items: center; gap: 11px; text-align: left; background: none; padding: 8px 10px; border-radius: 12px; line-height: 1.25; } #lens > div button[aria-pressed=true] { background: var(--tint); } #lens > div svg { width: 21px; height: 21px; flex: none; } #lens b, #lens small { display: block; } #lens small { font-size: 12.5px; font-weight: 500; color: var(--soft); }
+@keyframes lensin { from { opacity: 0; transform: translateX(10px) scale(.97); } }
+#legend > b { margin-right: 4px; } #legend .scale u { display: inline-block; width: 92px; height: 10px; border-radius: 5px; margin: 0 7px; }
+@media (min-width: 721px) { body.side #lens { right: 402px; } } @media (max-width: 720px) { #lens { bottom: 200px; right: 8px; } body.side #lens { display: none; } }
+body.intro #lens, body.pick #lens { display: none; }

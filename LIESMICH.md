@@ -43,6 +43,7 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 - `public/services.js`: Taxis, eigene Buslinie und Müllabfuhr
 - `public/works.js`: Modelle für Taxi, Bus, Müllwagen und ihre Höfe
 - `public/rides.js`: Taxis, Busse und Müllwagen unterwegs
+- `public/lens.js`: Karten-Ansichten aus farbigen Sechsecken
 
 ## Quellen
 Straßen und Gebäude: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles, Daten von OpenStreetMap. Länder und Städte: Natural Earth (gemeinfrei). Kartenprogramm: MapLibre GL JS. Symbole: Lucide. Schrift: Rubik.

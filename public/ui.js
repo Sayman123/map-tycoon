@@ -82,7 +82,7 @@
     const first = !S, rank = S && S.me.rank; S = v; S.at = Date.now();
     if (v.world) { world = v.world; byId = new Map(world.buildings.map((b) => [b.id, b])); }
     for (const m of v.mine) { const b = byId.get(m.id); if (b) b.my = m; }
-    Life.now = v.now; Life.trucks = v.me.trucks; if (booted) { if (v.world) GameMap.setWorld(world, v.me.id); GameMap.setShips(v.shipments, v.now); }
+    Life.now = v.now; Life.trucks = v.me.trucks; if (booted) { if (v.world) GameMap.setWorld(world, v.me.id); Lens.setWorld(world, v.me.id, v.towns); GameMap.setShips(v.shipments, v.now); }
     E.setFronts(E.eventFronts(v.affairs.news, v.now)); Cargo.towns = v.towns; if (booted) Cargo.rival(v.me.plan); if (first) enter(); else if (v.me.rank > rank) party(v.me.rank);
     render();
   }
@@ -654,9 +654,17 @@
     paint($('placer'), h, 'p' + p.mode);
   }
 
+  let lensOpen = false;
+  /** Knopf und Auswahl für die Karten-Ansichten. */
+  function lensMenu() {
+    const cur = Lens.VIEWS[Lens.on], el = $('lens'); el.hidden = !S; el.className = lensOpen ? 'open' : '';
+    paint(el, (lensOpen ? '<div role="group" aria-label="Karten-Ansicht">' + [['', { name: 'Normal', icon: 'map', text: 'Ohne Farben' }], ...Object.entries(Lens.VIEWS)].map(([k, v]) => '<button type="button" data-do="lens" data-v="' + k + '" aria-pressed="' + (k === Lens.on) + '">' + icon(v.icon) + '<span><b>' + v.name + '</b><small>' + v.text + '</small></span></button>').join('') + '</div>' : '') + '<button type="button" class="eye' + (cur ? ' on' : '') + '" data-do="lensMenu" aria-expanded="' + lensOpen + '" title="Karten-Ansicht" aria-label="Karten-Ansicht wählen">' + icon(cur ? cur.icon : 'layers') + '</button>');
+  }
+
   /** Erklärt die Hausfarben, sobald man nah genug für einzelne Häuser ist. */
   function legend() {
     const K = GameMap.KIND; $('legend').hidden = !S || !GameMap.kindsOn || GameMap.map.getZoom() < 14.3;
+    const L = Lens.key(); if (L && S) { $('legend').hidden = false; $('legend').innerHTML = '<b>' + L.name + '</b>' + (L.far ? '<span>Zoom näher ran, dann siehst du die Farben.</span>' : L.keys.map(([c, t]) => '<span><i style="background:' + esc(c) + '"></i>' + esc(t) + '</span>').join('') + (L.scale ? '<span class="scale">' + L.scale.from + '<u style="background:' + L.scale.css + '"></u>' + L.scale.to + '</span>' : '')); return; }
     if (S) $('legend').innerHTML = [[K.bewohnt, 'Bewohnt'], [K.leer, 'Leer, zu kaufen'], [K.gewerbe, 'Firma, zu kaufen'], [K.gesperrt, 'Nicht zu kaufen'], [S.me.color, 'Deins']].map(([c, t]) => '<span><i style="background:' + esc(c) + '"></i>' + t + '</span>').join('');
   }
 
@@ -805,6 +813,7 @@
     unitRow: (d) => { placing.row = +d.r; render(); }, masts: (d) => placeMasts(byId.get(d.id)), undoMast: async () => { const i = placing.id; await act('undoMast', { id: i }); if (placing) GameMap.reach(byId.get(i)); render(); },
     undoUnit: () => act('undoUnit', { id: placing ? placing.id : ui.id }), unitsDone: () => { const i = placing.id; open('firm', { id: i }); },
     roof: () => act('roof', { id: ui.id }, 'Das Solardach ist fertig.'), sky: () => { Sky.on = !Sky.on; store.set('himmel', Sky.on ? '' : 'aus'); render(); },
+    lensMenu: () => { lensOpen = !lensOpen; lensMenu(); }, lens: (d) => { lensOpen = false; if (d.v !== Lens.on) Lens.set(d.v || Lens.on); lensMenu(); legend(); },
     kinds: () => { GameMap.kinds(!GameMap.kindsOn); legend(); render(); },
     life: () => { Life.on = !Life.on; render(); },
     goto: (d) => { const b = byId.get(d.id); open('firm', { id: d.id }); GameMap.fly(b.pos, b.house ? 17.8 : wide(b.type) || 17.4, 55, b.house && Life.facing({ pos: b.pos, ring: b.house.ring }) || undefined); },
@@ -884,7 +893,7 @@
   function enter() {
     document.body.classList.remove('intro'); $('start').hidden = true; seenChat = S.chat.length ? S.chat[S.chat.length - 1].t : 0;
     if (!booted) return;
-    GameMap.idle(false); GameMap.setWorld(world, S.me.id);
+    GameMap.idle(false); GameMap.setWorld(world, S.me.id); Lens.setWorld(world, S.me.id, S.towns); lensMenu();
     if (S.me.starter) { startPlacing('eiswagen', 'start'); GameMap.fly([10.5, 50], 3.6, 0); }
     else if (mine()[0]) GameMap.fly(mine()[0].pos, 5, 0);
   }
@@ -909,7 +918,7 @@
     Sound.scene = () => { if (!booted || !S) return { near: 0 }; const z = GameMap.map.getZoom(), c = GameMap.map.getCenter().toArray(), w = E.weather(c, S.now), n = Life.stats.cars; return { near: Math.max(0, Math.min(1, (z - 14.3) / 2.5)), busy: Math.min(1, 0.25 + n / 90), day: E.sunHeight(c, S.now) > 0, rain: w.kind === 'regen' ? 0.7 : w.kind === 'sturm' ? 1 : 0, port: world.buildings.some((b) => b.type === 'hafen' && Math.abs(b.pos[1] - c[1]) < 0.012 && Math.abs(b.pos[0] - c[0]) < 0.02) }; };
     Cargo.act = (c, a) => game.cmd ? game.cmd(c, a) : act(c, a);
     await GameMap.init({ onPick, onHover, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
-    booted = true; Sky.on = store.get('himmel') !== 'aus'; GameMap.idle(true); GameMap.map.on('zoomend', legend);
+    booted = true; Sky.on = store.get('himmel') !== 'aus'; GameMap.idle(true); GameMap.map.on('zoomend', legend); Lens.start(GameMap.map, () => { if (Lens.on) legend(); });
     loaded();
     const play = async () => { if (await game.resume()) return; $('where').hidden = true; $('newFirm').hidden = false; $('name').focus({ preventScroll: true }); };
     if (!desktop || server) { if (desktop) { $('toMenu').hidden = false; $('toMenu').onclick = () => desktop.menu(); } return play(); }
