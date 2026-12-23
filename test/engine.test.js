@@ -127,7 +127,7 @@ test('Mietshaus übernimmt Bewohner, NPCs kaufen günstige Firmen', () => {
 test('Panels brauchen Platz und Nähe zum Speicher', () => {
   const w = fresh(), p = player(w, 'Anna'); w.players[p].starter = false; w.players[p].cash = 1e5;
   const { id } = ok(E.command(w, p, 'build', { type: 'stromspeicher', pos: [12.2, 53.3] }));
-  ok(E.command(w, p, 'unit', { id, k: 'solar', list: [[12.201, 53.3]] })); no(E.command(w, p, 'unit', { id, k: 'solar', list: [[12.20101, 53.3]] }), /kein Platz/); no(E.command(w, p, 'unit', { id, k: 'wind', list: [[12.23, 53.3]] }), /Zu weit/);
+  ok(E.command(w, p, 'unit', { id, k: 'solar', list: [[12.201, 53.3]] })); no(E.command(w, p, 'unit', { id, k: 'solar', list: [[12.20101, 53.3]] }), /kein Platz/); no(E.command(w, p, 'unit', { id, k: 'wind', list: [[12.23, 53.3]] }), /Strommasten/);
   const c = w.players[p].cash; ok(E.command(w, p, 'undoUnit', { id })); assert.ok(w.players[p].cash > c);
 });
 test('Ware auffüllen: Großlager, Mietwagen und eigener LKW', () => {
@@ -167,4 +167,16 @@ test('Laufende Firma übernehmen, Büros ohne Bewohner kaufen, Rathaus bleibt un
   assert.ok(b.staff.length >= 6); assert.ok(b.stock.lebensmittel > 0); assert.match(b.name, /Markt am/); run(w, 5); assert.ok(b.rev > 0);
   no(E.command(w, p, 'build', { type: 'kiosk', ...find('gesperrt', 'amt') }), /unverkäuflich/); no(E.command(w, p, 'build', { type: 'mietshaus', ...find('gewerbe', 'gewerbe') }), /kein Wohnhaus|schon eine Firma/);
   no(E.command(w, p, 'build', { type: 'kiosk', ...find('bewohnt', 'wohn') }), /wohnen noch/); ok(E.command(w, p, 'build', { type: 'kiosk', ...find('leer', 'wohn', { firma: 'constructor' }) }));
+});
+test('LKW: Ware kommt Kiste für Kiste und erst, wenn er da ist', () => {
+  const w = fresh(), p = player(w, 'Lkw'), P = w.players[p]; P.starter = false; P.cash = 1e6;
+  const b = w.buildings[ok(E.command(w, p, 'build', { type: 'supermarkt', ...findKind(BERLIN, 'leer') })).id]; b.stock = {}; b.on = false; b.auto = 'aus'; const r = ok(E.command(w, p, 'refill', { id: b.id })), s = w.shipments[r.id], all = E.cargo(s).reduce((n, [, q]) => n + q, 0), have = () => Object.values(b.stock).reduce((n, q) => n + q, 0);
+  no(E.command(w, p, 'truck', { id: s.id, part: 0.5 }), /noch nicht da/); const t1 = s.t1; E.tick(w, t1 - 2000); assert.equal(have(), 0);
+  ok(E.command(w, p, 'truck', { id: s.id, ms: 25000 })); E.tick(w, t1 + 5000); assert.equal(have(), 0); ok(E.command(w, p, 'truck', { id: s.id, part: 0.5 })); assert.ok(Math.abs(have() - all / 2) <= 4 && have() > 0);
+  ok(E.command(w, p, 'truck', { id: s.id, part: 0.5 })); ok(E.command(w, p, 'truck', { id: s.id, part: 1 })); assert.equal(have(), all); assert.ok(!w.shipments[s.id]); no(E.command(w, p, 'truck', { id: s.id, part: 1 }), /nicht mehr/);
+});
+test('Strommasten verlängern die Reichweite eines Speichers', () => {
+  const w = fresh(), p = player(w, 'Mast'), P = w.players[p]; P.starter = false; P.cash = 1e6; const { id } = ok(E.command(w, p, 'build', { type: 'stromspeicher', pos: [12.2, 53.3] })), b = w.buildings[id], far = [12.218, 53.3];
+  assert.ok(E.distKm(b.pos, far) > 1.1); no(E.command(w, p, 'unit', { id, k: 'solar', list: [far] }), /Strommasten/); const c = P.cash, r = ok(E.command(w, p, 'mast', { id, pos: [12.217, 53.3] })); assert.ok(r.n > 10 && Math.abs(c - P.cash - r.cost) < 0.01);
+  ok(E.command(w, p, 'unit', { id, k: 'solar', list: [far] })); no(E.command(w, p, 'mast', { id, pos: [12.3, 53.3] }), /zu weit/); for (let i = 0; i < 3; i++) E.command(w, p, 'undoMast', { id }); assert.ok(b.poles.length >= r.n - 3 && E.wired(b, far)); assert.ok(E.view(w, p).world.buildings.find((x) => x.id === id).poles.length);
 });

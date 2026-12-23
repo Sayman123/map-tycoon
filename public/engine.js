@@ -50,7 +50,7 @@
 
     mietshaus:  { name: 'Mietshaus',         group: 'Wohnen', cost: 1500, icon: 'building-2', rent: 4.5, text: 'Kaufe ein Wohnhaus und vermiete es. Wer schon drin wohnt, kann bleiben.' },
 
-    stromspeicher:{ name: 'Stromspeicher',   group: 'Strom', cost: 900, icon: 'battery-charging', out: { strom: 1 }, power: 'hub', text: 'Sammelt den Strom deiner Solarpanels und Windräder. Die stellst du danach selbst auf Felder in der Nähe.' },
+    stromspeicher:{ name: 'Stromspeicher',   group: 'Strom', cost: 900, icon: 'battery-charging', out: { strom: 1 }, power: 'hub', text: 'Sammelt den Strom deiner Solarpanels und Windräder. Die stellst du danach selbst auf Felder, bis 800 m weit oder mit Strommasten noch weiter.' },
     ladepark:   { name: 'Ladepark',          group: 'Strom', cost: 1600, icon: 'plug-zap', charge: 0.42, text: 'Vier Ladesäulen für Elektroautos. Mit eigenem Strom aus deinem Speicher verdienst du am meisten.' },
     brunnen:    { name: 'Brunnen',           group: 'Wasser', cost: 700, icon: 'droplets', out: { wasser: 9 }, text: 'Kleiner Anfang mit Trinkwasser, ganz ohne Strom.' },
     wasserwerk: { name: 'Wasseraufbereitung', group: 'Wasser', cost: 2500, icon: 'droplets', out: { wasser: 60 }, in: { strom: 0.15 }, text: 'Trinkwasser für Haushalte, Läden und Fabriken.' },
@@ -76,6 +76,10 @@
     wind3:  { kind: 'wind', stage: 3, name: 'Großwindrad', many: 'Großwindräder', cost: 3800, rate: 1.9, even: 0.7, gap: 110, step: 125, icon: 'fan', text: 'Ragt in den stetigen Wind weit oben. Braucht 110 m Abstand.' },
   };
   const HUB_KM = 0.8, CHARGE = 1.65;  // CHARGE = Aufschlag an der Ladesäule
+  const MAST = { cost: 40, km: 0.3, step: 0.09, max: 80, far: 1.5 };  // Strommast: km = so weit dürfen Anlagen weg stehen, step = Abstand der Masten, far = längste neue Leitung
+  /** Hängt dieser Ort am Speicher? Entweder nah genug am Speicher selbst oder an einem Strommast. */
+  const wired = (b, q, poles) => distKm(q, b.pos) <= HUB_KM || (poles || b.poles || []).some((p) => distKm(q, p) <= MAST.km);
+  const mastCost = (b) => Math.round(MAST.cost * siteGround(b));
   const maxUnits = (b) => 40 + 40 * b.level;
 
   const GOALS = [
@@ -219,6 +223,11 @@
     });
     plan.cost = plan.list.length * each; return plan;
   }
+  /** Welche Masten eine Leitung bis q braucht und was sie kostet. */
+  function mastLine(b, q) {
+    let from = b.pos, km = distKm(b.pos, q); for (const p of b.poles || []) { const d = distKm(p, q); if (d < km) { km = d; from = p; } } const n = Math.max(1, Math.ceil(km / MAST.step)), list = []; for (let i = 1; i <= n; i++) list.push([0, 1].map((k) => +(from[k] + (q[k] - from[k]) * i / n).toFixed(6)));
+    return { km, list, cost: n * mastCost(b) };
+  }
   function climateFit(type, pos) {
     const c = TYPES[type].climate, lat = Math.abs(pos[1]);
     return !c || (lat >= c[0] && lat <= c[1]) ? 1 : 0.3;
@@ -236,7 +245,7 @@
   const roofOutput = (b, now, stage) => { const s = stage || b.roof; return s ? roofPanels(b) * UNITS[ROOF[s]].rate * 0.9 * sunAt(b.pos, now) * weather(b.pos, now).sun : 0; };
   const siteGround = (b) => 0.5 + b.demand * b.wealth * 0.35;
   function upgradeCost(b) { return Math.round(b.base * b.level * 0.8); }
-  function value(b) { let v = b.base; for (let l = 1; l < b.level; l++) v += b.base * l * 0.8; for (const u of b.units || []) v += unitCost(b, u[0]); if (b.roof) v += roofPanels(b) * UNITS[ROOF[b.roof]].cost * siteGround(b) * 0.8; return Math.round(v); }
+  function value(b) { let v = b.base; for (let l = 1; l < b.level; l++) v += b.base * l * 0.8; for (const u of b.units || []) v += unitCost(b, u[0]); if (b.poles) v += b.poles.length * mastCost(b); if (b.roof) v += roofPanels(b) * UNITS[ROOF[b.roof]].cost * siteGround(b) * 0.8; return Math.round(v); }
   function netWorth(w, pid) { return Math.round(w.players[pid].cash + (w.players[pid].trucks || []).length * TRUCK.cost * 0.5 + owned(w, pid).reduce((s, b) => s + value(b), 0)); }
   function power(b) { return (1 + (b.level - 1) * 0.75) * (b.size || 1); }
   function capacity(b, good) {
@@ -719,13 +728,35 @@
       const taken = unitsNear(Object.values(w.buildings), b);
       const fresh = [];
       for (const q of list) {
-        if (distKm(q, b.pos) > HUB_KM) fail('Zu weit weg. Höchstens 800 m vom Speicher.');
+        if (!wired(b, q)) fail('Hier kommt der Strom nicht zum Speicher. Zieh zuerst mit Strommasten eine Leitung hierher.');
         if (distKm(q, b.pos) < 0.012 || taken.concat(fresh).some((x) => distKm([x[1], x[2]], q) * 1000 < unitGap(a.k, x[0]))) fail('Hier ist kein Platz mehr. Geh ein Stück weiter.');
         fresh.push([a.k, +q[0].toFixed(6), +q[1].toFixed(6)]);
       }
       if (list.some((q) => !siteInfo(q).land)) fail('Hier ist Wasser. Such dir einen Platz an Land.');
       pay(p, unitCost(b, a.k) * list.length); b.units.push(...fresh); w.rev++;
       return { n: fresh.length };
+    },
+    /** Leitung vom nächsten Mast oder vom Speicher bis zu diesem Punkt, mit so vielen Masten wie nötig. */
+    mast(w, p, a) {
+      const b = mine(w, p, a.id); if (TYPES[b.type].power !== 'hub') fail('Das geht nur an einem Stromspeicher.'); const q = place(a.pos), line = mastLine(b, q);
+      if (line.km < 0.015) fail('Hier steht schon etwas. Geh ein Stück weiter.'); if (line.km > MAST.far) fail('Das ist zu weit auf einmal. Höchstens 1,5 km, dann von dort weiter.'); if (!siteInfo(q).land) fail('Hier ist Wasser. Such dir einen Platz an Land.');
+      if ((b.poles || []).length + line.list.length > MAST.max) fail('Mehr als ' + MAST.max + ' Masten gehen nicht an einen Speicher.'); pay(p, line.cost); (b.poles = b.poles || []).push(...line.list); w.rev++; return { n: line.list.length, cost: line.cost };
+    },
+    undoMast(w, p, a) {
+      const b = mine(w, p, a.id); if (!b.poles || !b.poles.length) fail('Hier steht noch kein Mast.'); const rest = b.poles.slice(0, -1);
+      if (b.units.some((u) => !wired(b, [u[1], u[2]], rest))) fail('An diesem Mast hängen noch Anlagen.'); b.poles = rest; p.cash += mastCost(b) * 0.5; w.rev++;
+    },
+    /** Ein LKW ist noch unterwegs (ms = so lange noch) oder lädt gerade aus (part = Anteil, der schon im Laden ist). */
+    truck(w, p, a) {
+      const s = has(w.shipments, a.id) && w.shipments[a.id]; if (!s || s.owner !== p.id || !s.road) fail('Diese Lieferung gibt es nicht mehr.');
+      const b = w.buildings[s.dest], all = s.plan || (s.plan = s.t1 - s.t0);
+      if (a.part === undefined) {                       // höchstens fünf Minuten länger als geplant
+        const t1 = clamp(w.now + num(a.ms, 0, 60000), s.t1, s.t0 + all + 300000), own = s.own && (p.trucks || []).find((t) => t.id === s.own); if (own) own.until += t1 - s.t1; s.t1 = t1; return {};
+      }
+      if (!b || b.owner !== p.id || w.now < s.t0 + all * 0.4) fail('Der LKW ist noch nicht da.');
+      if (!s.full) s.full = Object.fromEntries(cargo(s)); const part = num(a.part, 0, 1), left = {};
+      for (const g in s.full) { const rest = Math.floor(s.full[g] * (1 - part) + 1e-6), have = (s.load || s.full)[g] || 0, q = Math.max(0, have - rest); b.stock[g] = (b.stock[g] || 0) + q; if (have - q > 0) left[g] = have - q; }
+      s.load = left; if (!Object.keys(left).length) delete w.shipments[s.id]; return {};
     },
     upgradeUnits(w, p, a) {
       const b = mine(w, p, a.id);
@@ -980,12 +1011,12 @@
     if (sinceRev !== w.rev) v.world = {
       depots: Object.values(w.depots),
       players: Object.values(w.players).map((q) => ({ id: q.id, name: q.name, color: q.color })),
-      buildings: Object.values(w.buildings).map((b) => ({ id: b.id, owner: b.owner, type: b.type, pos: b.pos, level: b.level, name: b.name, city: b.city, country: b.country, sale: b.sale, size: b.size, house: b.house, houseId: b.houseId, units: b.units, roof: b.roof, worth: value(b) })),
+      buildings: Object.values(w.buildings).map((b) => ({ id: b.id, owner: b.owner, type: b.type, pos: b.pos, level: b.level, name: b.name, city: b.city, country: b.country, sale: b.sale, size: b.size, house: b.house, houseId: b.houseId, units: b.units, poles: b.poles, roof: b.roof, worth: value(b) })),
       houses: Object.values(w.houses).filter((h) => h.used || h.buyer || h.gen).map((h) => ({ id: h.id, pos: h.pos, units: h.units, kind: h.kind, seed: h.seed, gen: h.gen, left: h.left, up: h.up, buyer: h.buyer, used: h.used, art: h.art, firma: h.firma, label: h.label, size: h.size, ring: h.ring, height: h.height })),
     };
     v.rank = Object.values(w.players).map((q) => [q.id, netWorth(w, q.id), owned(w, q.id).length]).sort((a, b) => b[1] - a[1]).slice(0, 50);
     return v;
   }
 
-  return { sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, TRUCK, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
+  return { sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, TRUCK, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
 });

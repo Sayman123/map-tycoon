@@ -1,5 +1,6 @@
 /* Lieferungen: sucht Plätze für Großlager, rechnet Wege über echte Straßen und lässt die LKW fahren.
-   Wann Ware ankommt, bestimmt der Spielserver. Hier wird nur gezeigt, wo der LKW gerade ist. */
+   Wann Ware spätestens ankommt, bestimmt der Spielserver. Sieht man den eigenen LKW fahren, meldet das Spiel,
+   dass er noch unterwegs ist, und bucht die Ware Kiste für Kiste, während sie ausgeladen wird. */
 'use strict';
 const Cargo = (() => {
   const E = Engine, { hex } = Models, HGV = { L: 8.3, W: 1.3, kind: 'lkw' }, at = (l, s) => Traffic.at(l, s, [0, 0, 0, 0]);
@@ -80,7 +81,10 @@ const Cargo = (() => {
     const d = depotAt(pos), p = Life.local(pos); if (!d) return { at: (dest && Life.door(dest)) || p, yard: null }; const s = Math.sin(d.yaw), c = Math.cos(d.yaw), q = (x, y) => [p[0] + (x * c - y * s) * d.k, p[1] + (x * s + y * c) * d.k];
     return { at: q(2.5, 23), yard: [q(2.5, 5), q(2.5, 12), q(2.5, 17), q(3, 20.5)] };
   }
-  function path(from, to, dest) { if (!Life.anchor || !tiles.has(tileOf(from)) || !tiles.has(tileOf(to))) return null; const l = net(from, to); return l ? Traffic.route(l, gate(from).at, gate(to, dest).at) : null; }
+  function path(from, to, dest) {
+    if (!Life.anchor || !tiles.has(tileOf(from)) || !tiles.has(tileOf(to))) return null; const l = net(from, to), goal = gate(to, dest), w = l && Traffic.route(l, gate(from).at, goal.at); if (!w || goal.yard) return w;
+    const e = at(w, w.len), p = [goal.at[0] + e[2] * 13.5, goal.at[1] + e[3] * 13.5], far = Traffic.route(l, gate(from).at, p); return far && far.len > w.len + 2 && far.len < w.len + 19 ? far : w;   // ein Stück weiter halten: das Heck steht dann an der Tür
+  }
 
   // ---------- LKW ----------
   const now = () => stamp + (performance.now() - read.at || 0);
@@ -111,8 +115,30 @@ const Cargo = (() => {
     if (near && t.hold <= 0) { const c = S.addTruck(Object.assign({}, HGV), [q[0], q[1]], [q[2], q[3]], w, t.s); if (c) { c.v = Math.min(6, v); t.car = c; t.wait = 0; follow(t, w, t.s); return false; } t.wait = (t.wait || 0) + dt; if (t.wait < 12) { follow(t, w, t.s); return false; } }
     t.s = Math.min(w.len, t.s + v * dt); follow(t, w, t.s); return false;
   }
+  /** Meldet dem Spielserver, dass der eigene LKW noch braucht, sonst wäre die Ware vor ihm da. */
+  function late(t, T) { if (t.done || t.ship.owner !== me || t.ship.t1 - T > 12000 || t.told > performance.now()) return; t.told = performance.now() + 4000; act('truck', { id: t.id, ms: 25000 }); }
+  const CRATES = 6;
+  /** Ausladen: Zwei Leute tragen Kisten vom Heck zur Ladentür. Mit jeder Kiste füllt sich das Lager. */
+  function unload(t, dt) {
+    if (!t.job) {
+      const s = t.ship, p = Life.local(s.to), door = Life.door(s.dest) || p, rear = [t.x - t.dx * (HGV.L / 2 + 1), t.y - t.dy * (HGV.L / 2 + 1)], o = Life.out(s.dest) || [0, 0], pts = [rear, [door[0] + o[0] * 3.6, door[1] + o[1] * 3.6], [door[0], door[1]]], w = line(pts);
+      t.job = { way: w, T: Math.max(1.8, Math.min(5.5, w.len / 2.1)), in: 0, age: -1.2 };
+    }
+    const j = t.job; j.age += dt; const n = Math.max(0, Math.min(CRATES, [0, 1].reduce((k, i) => k + Math.max(0, Math.floor((j.age - i * j.T - j.T) / (2 * j.T)) + 1), 0)));
+    if (n > j.in) { j.in = n; if (t.ship.owner === me) { if (!t.done) act('truck', { id: t.id, part: n / CRATES }); GameMap.pop(Life.lngLat(...j.way.pts[2]), '+' + Math.round(t.sum / CRATES * n - Math.round(t.sum / CRATES * (n - 1))) + ' Ware'); } }
+    return j.in >= CRATES && j.age > (CRATES + 1) * j.T + 1;
+  }
+  /** Zeichnet die Leute und ihre Kisten. man(x, y, richtung, schritt, farbe), box(x, y, z, richtung). */
+  function crew(t, man, box) {
+    const j = t.job; if (!j || t.mode !== 'da') return;
+    for (const i of [0, 1]) {
+      const a = j.age - i * j.T, k = Math.floor(a / (2 * j.T)), nr = k * 2 + i, on = a > 0 && nr < CRATES, u = on ? a / j.T - k * 2 : 0, out = u < 1, s = (on ? (out ? u : 2 - u) : 0) * j.way.len, q = at(j.way, s), f = out ? 1 : -1, yaw = Math.atan2(-q[2] * f, q[3] * f);
+      const off = i ? 0.55 : -0.55, x = q[0] + q[3] * off, y = q[1] - q[2] * off; if (on && s > j.way.len - 0.5) continue; man(x, y, t.z, on ? yaw : t.yaw, on ? a * 6.5 + 0.01 : 0, t.color, i); if (on && out) box(x + q[2] * 0.42, y + q[3] * 0.42, t.z + 0.92, yaw);
+    }
+    const rest = CRATES - Math.max(0, Math.min(CRATES, Math.ceil(j.age / j.T))); for (let i = 0; i < Math.min(3, rest); i++) box(t.x - t.dx * (HGV.L / 2 + 0.75) + t.dy * (i - 1) * 0.72 - 0.4 * t.dy, t.y - t.dy * (HGV.L / 2 + 0.75) - t.dx * (i - 1) * 0.72 + 0.4 * t.dx, t.z, t.yaw + i * 0.2);
+  }
   function park(t) { const w = t.way, q = at(w, w.len), o = w.side; set(t, [q[0] - q[2] * HGV.L / 2 + q[3] * o, q[1] - q[3] * HGV.L / 2 - q[2] * o], q[2], q[3]); const S = Life.sim; if (!t.stand || !S.parked.includes(t.stand)) { t.stand = { x: t.x, y: t.y, dx: t.dx, dy: t.dy, L: HGV.L, W: HGV.W }; S.parked.push(t.stand); } }
-  const LOAD = 8;
+  const LOAD = 8, UNLOAD = 22;
   function step(dt, live) {
     if (!Life.anchor || !world) return; const T = now();
     for (const t of trucks.values()) {
@@ -121,9 +147,9 @@ const Cargo = (() => {
         if (!t.way && !plan(t, s.from, s.to, s.dest)) { if (t.done) trucks.delete(t.id); continue; }
         const passed = (T - s.t0) / 1000, all = (s.t1 - s.t0) / 1000; if (t.s < 0) { t.age = passed; t.s = passed <= LOAD ? 0 : Math.min(0.97, (passed - LOAD) / (all - LOAD)) * t.way.len; }
         if (t.yard && t.s === 0 && t.age < LOAD && !t.done) { t.age += dt; follow(t, t.yard, 1 + Math.max(0, t.age - 3) / (LOAD - 3) * (t.yard.len - 1)); if (t.age >= LOAD) t.s = Math.min(5, t.way.len / 2); continue; }
-        const left = (s.t1 - T) / 1000, v = t.done ? 16 : Math.max(4, Math.min(20, (t.way.len - t.s) / Math.max(1, left))); if (drive(t, dt, live, v)) { t.mode = 'da'; t.age = 0; }
+        const left = (s.t1 - T) / 1000, v = t.done ? 16 : Math.max(6, Math.min(13, (t.way.len - t.s) / Math.max(1, left))); late(t, T); if (drive(t, dt, live, v)) { t.mode = 'da'; t.age = 0; t.sum = E.cargo(s).reduce((n, [, q]) => n + q, 0); }
       } else if (t.mode === 'da') {
-        if (!t.way && !plan(t, s.from, s.to, s.dest)) { if (t.done) trucks.delete(t.id); continue; } park(t); if (t.done) t.age += dt; if (t.done && t.age > 5) { drop(t); t.mode = 'heim'; t.way = null; t.retry = 0; t.s = 0; t.hold = 0; t.since = performance.now(); }
+        if (!t.way && !plan(t, s.from, s.to, s.dest)) { if (t.done) trucks.delete(t.id); continue; } park(t); late(t, T); if (unload(t, dt)) t.age += dt; if (t.done && t.age > 1.5) { drop(t); t.job = null; t.mode = 'heim'; t.way = null; t.retry = 0; t.s = 0; t.hold = 0; t.since = performance.now(); }
       } else {
         if (!t.way && !plan(t, s.to, s.from)) { trucks.delete(t.id); continue; }
         if (t.s === 0 && !t.car && live) { const c = { x: t.x, y: t.y }; if (drive(t, dt, live, 9) === false && !t.car) { t.x = c.x; t.y = c.y; } continue; }
@@ -131,11 +157,23 @@ const Cargo = (() => {
       }
     }
   }
-  function draw(add) { for (const t of trucks.values()) if (t.x !== undefined && t.way) { t.z += (Life.height(t.x, t.y) - t.z) * 0.2; add(t.x, t.y, t.z, t.yaw, t.color); } }
+  function draw(add, man, box) { for (const t of trucks.values()) if (t.x !== undefined && t.way) { t.z += (Life.height(t.x, t.y) - t.z) * 0.2; add(t.x, t.y, t.z, t.yaw, t.color); crew(t, man, box); } }
   const where = (id) => { const t = trucks.get(id); return t && t.way && t.x !== undefined && Life.anchor ? Life.lngLat(t.x, t.y) : null; };
-  const trail = (id) => { const t = trucks.get(id); return t && t.way && t.mode === 'los' && Life.anchor ? t.way.pts.map((p) => Life.lngLat(p[0], p[1])) : null; };
+  /** Der Weg, der noch vor dem LKW liegt, vom Ziel zum LKW. [] = schon da, null = kein Straßenweg bekannt. */
+  const trail = (id) => {
+    const t = trucks.get(id); if (!t || !t.way || !Life.anchor) return null; if (t.mode !== 'los') return []; const w = t.way, s = Math.max(0, t.s), out = []; if (s > w.len - 1) return [];
+    for (let i = w.pts.length - 1; i > 0 && w.cum[i] > s + 0.5; i--) out.push(w.pts[i]); out.push(at(w, s)); if (t.x !== undefined && s > 0) out.push([t.x + t.dx * HGV.L / 2, t.y + t.dy * HGV.L / 2]); return out.map((p) => Life.lngLat(p[0], p[1]));
+  };
+  /** Beim Ausladen schaut die Kamera die Straße entlang auf das Heck, so verdeckt kein Haus die Sicht. */
+  const look = (id) => { const t = trucks.get(id); return t && t.job && t.mode === 'da' ? { pos: Life.lngLat(t.x - t.dx * 8, t.y - t.dy * 8), turn: Math.atan2(t.dx, t.dy) * 180 / Math.PI + 42 } : null; };
+  /** Was der LKW gerade macht und wie viele Sekunden es noch dauert, bis alles im Laden ist. */
+  function state(s) {
+    const t = trucks.get(s.id), left = Math.max(1, (s.t1 - now()) / 1000); if (!t || !t.way) return { text: 'unterwegs', left, part: Math.min(1, Math.max(0, 1 - left * 1000 / (s.t1 - s.t0))) };
+    if (t.mode === 'da') { const j = t.job; return { text: 'wird ausgeladen', left: j ? Math.max(1, (CRATES + 1) * j.T - j.age) : UNLOAD, part: 1, unload: j ? j.in / CRATES : 0 }; }
+    const part = Math.max(0, t.s) / t.way.len; return { text: t.s <= 0 ? 'wird beladen' : 'unterwegs', left: (t.way.len - Math.max(0, t.s)) / 7 + UNLOAD + (t.s <= 0 ? LOAD - Math.min(LOAD, t.age || 0) : 0), part };
+  }
 
   function setWorld(w, id) { world = w; me = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; }); }
   function start(m) { map = m; const look = () => { read(); settle(); }; map.on('idle', look); setInterval(look, 1500); }
-  return { roads, edge, near, start, setWorld, setShips, step, draw, where, trail, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
+  return { roads, edge, near, start, setWorld, setShips, step, draw, where, trail, look, state, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
 })();

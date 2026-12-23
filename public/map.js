@@ -71,7 +71,7 @@ const GameMap = (() => {
         { id: 'ghost', type: 'fill-extrusion', source: 'ghost', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 0.75 } },
         { id: 'models', type: 'fill-extrusion', source: 'models', minzoom: 13, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'] } },
         { id: 'range', type: 'line', source: 'range', paint: { 'line-color': '#d93a26', 'line-width': 2.5, 'line-dasharray': [2, 1.5] } },
-        { id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 2, 'line-dasharray': [1, 2], 'line-opacity': 0.8 } },
+        { id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2, 16, 4, 18, 6], 'line-dasharray': [0.6, 1.8], 'line-opacity': 0.9 } },
         { id: 'countryNames', type: 'symbol', source: 'labels', maxzoom: 6, filter: ['all', ['has', 'country'], ['>=', ['zoom'], ['get', 'z']]], layout: { 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 1, 11, 6, 19], 'symbol-sort-key': ['-', 0, ['get', 'p']], 'text-max-width': 7 }, paint: { 'text-color': '#4b6535', 'text-halo-color': 'rgba(255,255,255,.75)', 'text-halo-width': 1.4 } },
         { id: 'cityNames', type: 'symbol', source: 'labels', maxzoom: 13, filter: ['all', ['!', ['has', 'country']], ['>=', ['zoom'], ['get', 'z']]], layout: { 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 7, ['case', ['>', ['get', 'p'], 1e6], 17, 13], 12, ['case', ['>', ['get', 'p'], 1e6], 23, 17]], 'symbol-sort-key': ['-', 0, ['get', 'p']] }, paint: { 'text-color': '#12324a', 'text-halo-color': 'rgba(255,255,255,.9)', 'text-halo-width': 1.6 } },
         { id: 'places', type: 'symbol', source: 'osm', 'source-layer': 'place', minzoom: 10, maxzoom: 15.5, filter: ['in', ['get', 'class'], ['literal', ['village', 'suburb', 'quarter', 'neighbourhood', 'hamlet']]], layout: { 'text-field': ['coalesce', ['get', 'name:de'], ['get', 'name:latin'], ['get', 'name']], 'text-font': FONT, 'text-size': 13, 'text-max-width': 8 }, paint: { 'text-color': '#52697a', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
@@ -132,20 +132,26 @@ const GameMap = (() => {
   }
   function setShips(list, now) {
     offset = now - Date.now(); Cargo.setShips(list, now);
-    const key = list.map((s) => s.id).join(); if (key !== setShips.key) {
-      setShips.key = key;
-      map.getSource('routes').setData(fc(list.filter((s) => s.owner === me).map((s) => {
-        const road = s.road && Cargo.trail(s.id); if (road) return { type: 'Feature', properties: { c: colors[me] || '#d93a26' }, geometry: { type: 'LineString', coordinates: road } };
-        const n = Math.max(2, Math.min(48, Math.ceil(E.distKm(s.from, s.to) / 150))), line = [];
-        for (let i = 0; i <= n; i++) { const p = arc(s.from, s.to, i / n), l = line[i - 1]; if (l) { while (p[0] - l[0] > 180) p[0] -= 360; while (p[0] - l[0] < -180) p[0] += 360; } line.push(p); }
-        return { type: 'Feature', properties: { c: colors[me] || '#d93a26' }, geometry: { type: 'LineString', coordinates: line } };
-      })));
-    }
-    ships = list;
+    ships = list; if (!list.length) routes(true);
   }
-  const reroute = () => { setShips.key = null; setTimeout(() => setShips(ships, Date.now() + offset), 0); };
+  /** Zeigt nur den Weg, der noch vor der Ware liegt. Die Linie beginnt am Ziel, damit die Striche ruhig liegen. */
+  function routes(force) {
+    const own = ships.filter((s) => s.owner === me), T = performance.now(); if (!force && ((!own.length && !routes.any) || T - (routes.at || 0) < (own.some((s) => s.road) && map.getZoom() > 13 ? 220 : 1000))) return; routes.at = T; routes.any = own.length > 0; const now = Date.now() + offset;
+    {
+      map.getSource('routes').setData(fc(own.map((s) => {
+        const road = s.road && Cargo.trail(s.id); if (road) return road.length > 1 && { type: 'Feature', properties: { c: colors[me] || '#d93a26' }, geometry: { type: 'LineString', coordinates: road } };
+        const n = Math.max(2, Math.min(48, Math.ceil(E.distKm(s.from, s.to) / 150))), line = [], k = Math.min(0.999, Math.max(0, (now - s.t0) / (s.t1 - s.t0)));
+        for (let i = 0; i <= n; i++) { const p = arc(s.to, s.from, i / n * (1 - k)), l = line[i - 1]; if (l) { while (p[0] - l[0] > 180) p[0] -= 360; while (p[0] - l[0] < -180) p[0] += 360; } line.push(p); }
+        return { type: 'Feature', properties: { c: colors[me] || '#d93a26' }, geometry: { type: 'LineString', coordinates: line } };
+      }).filter(Boolean)));
+    }
+  }
+  /** Kleiner Text, der über einem Ort aufsteigt, zum Beispiel wenn Ware ankommt. */
+  function pop(pos, text) { const el = document.createElement('div'), b = document.createElement('b'); el.className = 'pop'; b.textContent = text; el.append(b); const m = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(pos).addTo(map); setTimeout(() => m.remove(), 1800); }
+  const reroute = () => { routes.at = 0; };
   let hadShips = false;
   function moveShips() {
+    routes();
     if (!ships.length && !hadShips) return;
     const now = Date.now() + offset, z = map.getZoom(); if (hadShips && z > 9 && now - moveShips.at < 1500) return; moveShips.at = now;   // nah dran sieht man sie kaum, kosten aber viel
     hadShips = ships.length > 0;
@@ -248,6 +254,12 @@ const GameMap = (() => {
     const b = world.buildings.find((x) => (!x.house && on(x.pos, ...Buildings.half(x.type))) || (x.units || []).some((u) => on([u[1], u[2]], 4, 4))); if (b) return { layer: { id: 'firms' }, properties: { id: b.id } };
     const d = (world.depots || []).find((x) => x.set && on(x.pos, 22 * x.k, 22 * x.k)); return d ? { layer: { id: 'depots' }, properties: { id: d.id } } : null;
   }
+  /** Reichweite eines Speichers und seiner Masten: nur der äußere Rand, damit es eine Fläche ergibt. */
+  function reach(b) {
+    const C = [[b.pos, E.HUB_KM], ...(b.poles || []).map((p) => [p, E.MAST.km])], ky = 1 / 110.54, kx = 1 / (111.32 * Math.cos(b.pos[1] * Math.PI / 180)), out = [];
+    C.forEach(([c, r], i) => { let cur = null; for (let k = 0; k <= 72; k++) { const a = k / 36 * Math.PI, p = [c[0] + Math.cos(a) * r * kx, c[1] + Math.sin(a) * r * ky]; if (C.some(([q, s], j) => j !== i && Math.hypot((p[0] - q[0]) / kx, (p[1] - q[1]) / ky) < s - 0.001)) { cur = null; continue; } if (!cur) out.push(cur = []); cur.push(p); } });
+    map.getSource('range').setData({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: out.filter((l) => l.length > 1) } });
+  }
   function range(pos, km) {
     const kx = km / (111.32 * Math.cos((pos ? pos[1] : 0) * Math.PI / 180)), ky = km / 110.54;
     map.getSource('range').setData(pos ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: Array.from({ length: 65 }, (_, i) => [pos[0] + Math.cos(i / 32 * Math.PI) * kx, pos[1] + Math.sin(i / 32 * Math.PI) * ky]) } } : empty);
@@ -282,5 +294,5 @@ const GameMap = (() => {
     if (on && !map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>' });
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.2 } : null);
   }
-  return { housesNear, get houseRev() { return houseRev; }, KIND, kinds, clash, get kindsOn() { return kindsOn; }, init, blocked, range, setWorld, setShips, reroute, ghost, fly, idle, terrain, get map() { return map; } };
+  return { housesNear, get houseRev() { return houseRev; }, KIND, kinds, clash, reach, get kindsOn() { return kindsOn; }, init, blocked, range, setWorld, setShips, reroute, pop, ghost, fly, idle, terrain, get map() { return map; } };
 })();

@@ -1,7 +1,8 @@
 /* Verkehr: baut aus Straßenlinien ein Netz und lässt darauf Autos und Fußgänger laufen.
    Kennt weder Karte noch Grafik, nur Meter: x = Osten, y = Norden. Läuft auch in Node (Tests).
    Autos: Spuren mit Abstand (IDM), Kreuzungen mit Vorfahrt und Reservierung.
-   Fußgänger: Gehwege links und rechts, an Ecken abbiegen oder die Straße überqueren. */
+   Fußgänger: suchen sich ein Ziel und laufen auf Gehwegen dorthin. Über die Straße geht es nur an Überwegen,
+   und erst, wenn frei ist oder die Autos halten können. Wer einmal geht, geht auch zu Ende. */
 (function (root, factory) { if (typeof module !== 'undefined' && module.exports) module.exports = factory(); else root.Traffic = factory(); })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   // Breite in Metern: beide Richtungen / Einbahn. rank = Vorfahrt, v = Tempo in m/s
@@ -147,7 +148,7 @@
         if (L === B.lane && !first) { legs.push(L.key); add(cut(L.pts, s, Math.max(s + 0.2, B.s))); break; } first = false; legs.push(L.key); add(cut(L.pts, s, L.len));
         let best = null, c = Infinity; for (const m of moves(L)) { const v = cost.has(m.out) ? m.len + (m.out === B.lane ? 0 : cost.get(m.out)) + (Math.abs(m.turn) > 2.4 ? 60 : 0) : Infinity; if (v < c) { c = v; best = m; } } if (!best) return null; add(best.pts); L = best.out; s = 0;
       }
-      if (pts.length < 2) continue; const cum = measure(pts); return { pts, cum, len: cum[cum.length - 1], keys: legs, cost: new Map([...cost].map(([l, c]) => [l.key, c])), goal: B.lane.key, stop: B.s, side: Math.max(0, B.lane.link.half + 0.75 - (B.lane.link.oneway ? 0 : Math.max(1.65, B.lane.link.half / 2 - 0.1))) };
+      if (pts.length < 2) continue; const cum = measure(pts); return { pts, cum, len: cum[cum.length - 1], keys: legs, cost: new Map([...cost].map(([l, c]) => [l.key, c])), goal: B.lane.key, stop: B.s, side: clamp(B.lane.link.half + 0.75 - (B.lane.link.oneway ? 0 : Math.max(1.65, B.lane.link.half / 2 - 0.1)), 0, 2.6) };
     }
     return null;
   }
@@ -158,9 +159,9 @@
   }
 
   // ---------- Simulation ----------
-  const GAP = 1.8, ACC = 2.2, BRK = 3.2;
+  const GAP = 1.8, ACC = 2.2, BRK = 3.2, STOP = 2.3;
   class Sim {
-    constructor(random) { this.rnd = random || Math.random; this.cars = []; this.walkers = []; this.road = null; this.foot = null; this.lanes = []; this.time = 0; this.mid = [0, 0]; this.R = 500; this.hot = []; this.past = { cars: [], walkers: [] }; this.parked = []; this.grid = new Map(); }
+    constructor(random) { this.rnd = random || Math.random; this.cars = []; this.walkers = []; this.road = null; this.foot = null; this.lanes = []; this.time = 0; this.mid = [0, 0]; this.R = 500; this.hot = []; this.busy = []; this.past = { cars: [], walkers: [] }; this.parked = []; this.grid = new Map(); }
     any(l) { return l[Math.floor(this.rnd() * l.length)]; }
 
     /** Neues Kartenstück. Autos und Leute bleiben, wo ihre Strecke noch existiert. */
@@ -169,7 +170,7 @@
       const drive = lines.filter((l) => DRIVE[l.cls]), onRoad = strips(drive); this.asphalt = strips(drive, 0.4); this.road = network(drive, 22); this.foot = network(drive.filter((l) => l.cls !== 'motorway').concat(lines.filter((l) => !DRIVE[l.cls] && !beside(l, onRoad))), 9);
       for (const J of this.road.joints) { J.res = []; J.cut = hyp(J.x - mid[0], J.y - mid[1]) > R * 0.92 || (J.arms.length === 1 && !!open && open([J.x, J.y])); }
       this.lanes = lanes(this.road); this.byLane = new Map(this.lanes.map((l) => [l.key, l])); this.total = this.lanes.reduce((s, l) => s + l.len, 0);
-      this.pave = this.foot.links.filter((l) => l.len > 6); this.paveTotal = this.pave.reduce((s, l) => s + l.len, 0);
+      this.pave = this.foot.links.filter((l) => l.len > 6); this.paveTotal = this.pave.reduce((s, l) => s + l.len, 0); this.busy = [];
       const cars = this.cars; this.cars = [];
       const lost = [];
       for (const c of cars) {
@@ -183,6 +184,7 @@
       const gone = (w) => { if (w.free) w.free(); else if (!w.hidden) this.keep(w, true); return false; };
       this.walkers = this.walkers.filter((w) => { if (hyp(w.x - mid[0], w.y - mid[1]) > R * 1.15) return gone(w); if (w.path || !w.l) { w.l = w.l && this.foot.byKey.get(w.l.key) || null; return true; } const l = this.foot.byKey.get(w.l.key); if (!l || Math.abs(l.len - w.l.len) > 2) return this.settle(w) || gone(w); w.l = l; return true; });
       this.past.walkers = this.past.walkers.filter((w) => { if (hyp(w.x - mid[0], w.y - mid[1]) > R * 0.9 || !this.settle(w)) return true; w.dead = false; this.walkers.push(w); return false; });
+      for (const w of this.walkers) { w.trip = null; w.on = null; for (const q of w.path || []) if (q.cross) { q.cross.z = this.zebra(q.cross.a, q.cross.b); if (q.cross.ok) this.take(w, q.cross.z); } }
       return old.length > 0;
     }
     /** Merkt sich Autos und Leute außerhalb des Kartenstücks, damit sie später wieder genau dort sind. */
@@ -191,7 +193,7 @@
       if (c.dx === undefined) return false; const n = nearLane(this.lanes, [c.fx, c.fy], 3.5, [c.dx, c.dy]) || nearLane(this.lanes, [c.fx, c.fy], 9, [c.dx, c.dy], false, 0.2); if (!n || n.lane.len < 2 || this.blocked(n.lane, n.s, c.L, 0.5)) return false;
       Object.assign(c, { s: n.s, next: null, go: false, holds: [], odo: 0, wait: 0, dead: false, v: Math.min(c.v || 0, n.lane.v) }); this.enter(c, n.lane); this.cars.push(c); return true;
     }
-    settle(w) { const n = this.foot && this.nearest([w.x, w.y], 6); if (!n) return false; Object.assign(w, { l: n.l, s: n.s, side: n.side, path: null, then: null, wait: 0 }); return true; }
+    settle(w) { const n = this.foot && this.nearest([w.x, w.y], 6); if (!n) return false; Object.assign(w, { l: n.l, s: n.s, side: n.side, path: null, then: null, wait: 0, trip: null, on: null, road: false }); return true; }
     blocked(t, s, L, gap) { return t.cars.some((o) => s - L - gap < o.s && s > o.s - o.L - gap); }
     enter(c, t) { c.on = t; let i = t.cars.length; while (i > 0 && t.cars[i - 1].s < c.s) i--; t.cars.splice(i, 0, c); }
     leave(c) { const l = c.on.cars, i = l.indexOf(c); if (i >= 0) l.splice(i, 1); }
@@ -221,7 +223,8 @@
         const p = at(x.out, Math.min(x.out.len, 16), [0, 0, 0, 0]); let d = 1e9; for (let s = Math.max(0, s0 - 5); s < Math.min(c.job.len, s0 + c.on.len - c.s + 60); s += 2.5) { const q = at(c.job, s, [0, 0, 0, 0]); if (q[2] * p[2] + q[3] * p[3] > 0.5) d = Math.min(d, hyp(q[0] - p[0], q[1] - p[1])); }
         if (x.out.key === c.job.goal) d = Math.min(d, 1); if (d < 5 && d < v) { v = d; best = x; }
       }
-      if (v < 5) return best; if (m.every((x) => Math.abs(x.turn) > 2.4)) return null;      // Kartenrand: hier geht es ohne Verkehr weiter const e = c.job.pts[c.job.pts.length - 1];
+      if (v < 5) return best; if (m.every((x) => Math.abs(x.turn) > 2.4)) return null;      // Kartenrand: hier geht es ohne Verkehr weiter
+      const e = c.job.pts[c.job.pts.length - 1];
       for (const x of m) { const p = x.out.pts[x.out.pts.length - 1], k = c.job.cost.has(x.out.key) ? (x.out.key === c.job.goal ? 0 : c.job.cost.get(x.out.key)) + (Math.abs(x.turn) > 2.4 ? 60 : 0) : 1e5 + hyp(p[0] - e[0], p[1] - e[1]); if (k < v) { v = k; best = x; } } return best;
     }
     pose(c, still) {
@@ -237,14 +240,18 @@
       if (c.next && c.go) { let o = last(c.next); if (o) { const g = base + o.s - o.L; if (g < best[0]) best = [g, o.v]; } else { o = last(c.next.out); if (o) { const g = base + c.next.len + o.s - o.L; if (g < best[0]) best = [g, o.v]; } } }
       return best;
     }
+    /** Ist hinter der Kreuzung Platz? */
+    room(c) {
+      const m = c.next, J = m.J; if (this.held(m) || this.held(m.out, 9)) return false;
+      let need = c.L + GAP + 0.7; for (const r of J.res) if (r.m.out === m.out && r.c.on !== m.out) need += r.c.L + GAP; const o = m.out.cars[m.out.cars.length - 1]; if (o && o.s - o.L < need && (o.v < 6 || o.s - o.L < 3)) return false;
+      return !(m.out.len < need && J.res.some((r) => r.m.out === m.out));
+    }
     /** Darf das Auto in die Kreuzung? */
     may(c) {
-      const m = c.next, J = m.J; for (const r of J.res) if (r.m !== m && conflict(r.m, m)) return false;
-      let need = c.L + GAP + 0.7; for (const r of J.res) if (r.m.out === m.out && r.c.on !== m.out) need += r.c.L + GAP; const o = m.out.cars[m.out.cars.length - 1]; if (o && o.s - o.L < need && (o.v < 6 || o.s - o.L < 3)) return false;
-      if (m.out.len < need && J.res.some((r) => r.m.out === m.out)) return false;
-      if (J.arms.length > 2) for (const l of J.ins) {
+      const m = c.next, J = m.J; for (const r of J.res) if (r.m !== m && conflict(r.m, m)) return false; if (!this.room(c)) return false;
+      const cw = c.wait * (c.job ? 3 : 1); if (J.arms.length > 2) for (const l of J.ins) {
         if (l === m.in) continue; const x = l.cars[0]; if (!x || !x.next || x.go || !conflict(x.next, m)) continue; const d = l.len - x.s;
-        if (x.wait > c.wait + 2.5 && x.wait > 3 && x.open) return false;                                    // wer länger wartet, darf zuerst
+        const xw = x.wait * (x.job ? 3 : 1); if (xw > cw + 2.5 && xw > 3 && (x.open || (x.wait > 8 && this.room(x)))) return false;                                    // wer länger wartet, darf zuerst
         if (l.link.rank > m.in.link.rank && d < 6 + x.v * 2.2 && x.v > 1 && c.wait < 9) return false;     // Hauptstraße hat Vorfahrt
       }
       return true;
@@ -255,16 +262,17 @@
         const rest = t.len - c.s; if (!c.next) { const m = moves(t); c.next = m.length ? this.choose(c, m) : null; }
         if (c.next) {
           if (c.next.v < v0) v0 = Math.min(v0, Math.sqrt(c.next.v ** 2 + 2 * 2 * Math.max(0, rest)));
-          if (!c.go && rest < 6 + c.v * c.v / 4) { c.open = !c.next.J.res.some((r) => r.m !== c.next && conflict(r.m, c.next)); if (t.cars[0] === c && this.may(c)) { c.go = true; this.grant(c, c.next); } }
+          const line = this.line(t, c.s); if (!c.go && rest - line < 6 + c.v * c.v / 4) { c.open = !c.next.J.res.some((r) => r.m !== c.next && conflict(r.m, c.next)); if (t.cars[0] === c && this.may(c)) { c.go = true; this.grant(c, c.next); } }
           else if (c.go && c.wait > 1.5 && rest > 0.05 && gap < 4) { c.go = false; this.free1(c.holds.pop()); }   // Platz vor uns ist doch belegt: Kreuzung freigeben
-          if (!c.go && rest + GAP - 0.4 < gap) { gap = rest + GAP - 0.4; vo = 0; }
+          if (!c.go && rest - line + GAP - 0.4 < gap) { gap = rest - line + GAP - 0.4; vo = 0; }
         } else if (rest < 1) { c.dead = c.away = true; return; }
         if (c.job && t.key === c.job.goal && c.s <= c.job.stop + 2) {          // Lieferziel: rechts ranfahren und halten
           const left = c.job.stop - c.s; if (left < 0.7) { c.there = true; this.leave(c); for (const h of c.holds) this.free1(h); c.holds = []; c.v = 0; return; } if (left + GAP - 0.5 < gap) { gap = left + GAP - 0.5; vo = 0; } v0 = Math.min(v0, 1.2 + left * 0.45);
         }
       }
-      // Menschen auf der Fahrbahn
-      for (const w of this.hot) { const x = w.x - c.fx, y = w.y - c.fy; if (x > 25 || x < -25 || y > 25 || y < -25 || x * c.dx + y * c.dy < -0.5) continue;
+      const z = this.toZebra(c) - STOP + GAP - 0.4; if (z < gap) { gap = Math.max(0.1, z); vo = 0; }          // jemand geht über die Straße
+      // Menschen auf der Fahrbahn: kurz anhalten, danach machen sie Platz
+      if (c.wait < 2.5) for (const w of this.hot) { const x = w.x - c.fx, y = w.y - c.fy; if (x > 25 || x < -25 || y > 25 || y < -25 || x * c.dx + y * c.dy < -0.5) continue;
         for (let d = 0; d < 7 + c.v * c.v / 5; d += 1.4) { const p = this.along(c, d); if ((p[0] - w.x) ** 2 + (p[1] - w.y) ** 2 < 3.4) { const g = Math.max(0.1, d - 1.3 + GAP * 0.4); if (g < gap) { gap = g; vo = 0; } break; } } }
       const want = GAP + Math.max(0, c.v * 1.1 + c.v * (c.v - vo) / (2 * Math.sqrt(ACC * BRK))), a = ACC * (1 - (c.v / v0) ** 4 - (want / Math.max(0.2, gap)) ** 2);
       c.v = clamp(c.v + Math.max(-9, a) * dt, 0, 30); let ds = c.v * dt; if (ds > gap - 0.35) { ds = Math.max(0, gap - 0.35); c.v = Math.min(c.v, ds / dt); }
@@ -299,44 +307,117 @@
       for (let k = 0; k < 12; k++) { const l = this.any(this.pave); if (!l) return null; if (!l.drive && this.rnd() < 0.5) continue; const w = Object.assign(o, { l, s: this.rnd() * l.len, side: this.rnd() < 0.5 ? 1 : -1, dir: this.rnd() < 0.5 ? 1 : -1, off: 0, path: null, x: 0, y: 0 }); w.off = clamp(w.dir * w.side * 0.45 + (this.rnd() - 0.5) * 0.7, -0.8, 0.8); const p = this.curb(l, w.s, w.side, this.lat(w)), d = hyp(p[0] - this.mid[0], p[1] - this.mid[1]); if (d > this.R * 0.9 || (far && d < far) || w.s < l.gapA || w.s > l.len - l.gapB || this.asphalt(p)) continue; w.x = p[0]; w.y = p[1]; this.walkers.push(w); return w; }
       return null;
     }
-    /** Am Ende der Strecke: um die Ecke gehen oder die nächste Straße überqueren. */
-    corner(w) {
-      const l = w.l, end = w.dir > 0 ? 1 : 0, J = end ? l.B : l.A, n = J.arms.length; let i = J.arms.findIndex((a) => a.l === l && a.end === end), rot = w.side * w.dir > 0 ? -1 : 1; // rechts laufend liegt die nächste Straße im Uhrzeigersinn... siehe Test
-      const spot = (k, r) => { const a = J.arms[k], out = a.end ? -1 : 1, side = r * out, me = { l: a.l, off: w.off }; return [side, this.curb(a.l, a.end ? a.l.len - a.gap : a.gap, side, this.lat(me)), a, out]; };
-      w.path = [];
-      if (n === 1) { const lat = this.lat(w), s = end ? l.len : 0, over = this.curb(l, s, -w.side, lat); if (l.drive) over.cross = { a: [w.x, w.y], b: over }; w.path.push(over); w.side = -w.side; w.dir = -w.dir; w.off = -w.off; w.s = end ? l.len - 0.1 : 0.1; w.then = null; return; }
-      rot = -rot; let k = (i + (rot > 0 ? n - 1 : 1)) % n, hops = 0;                        // rot > 0: rechte Straßenseite, nächste Straße rechts
-      while (hops < n - 2 && this.rnd() < (J.arms[k].l.drive ? 0.42 : 0.6)) { const near = spot(k, rot), over = spot(k, -rot); w.path.push(near[1]); over[1].cross = J.arms[k].l.drive ? { a: near[1], b: over[1] } : null; w.path.push(over[1]); k = (k + (rot > 0 ? n - 1 : 1)) % n; hops++; }
-      const [side, p, a, out] = spot(k, rot); w.path.push(p); w.l = a.l; w.side = side; w.dir = out; w.s = a.end ? a.l.len - a.gap : a.gap;
+    /** Wege ab dieser Ecke, höchstens 450 m weit: je Kreuzung die letzte Strecke dorthin. */
+    tree(J) {
+      if (J.tree) return J.tree; const T = new Map([[J, { cost: 0 }]]), open = [J], done = new Set();
+      while (open.length) {
+        let k = 0; for (let i = 1; i < open.length; i++) if (T.get(open[i]).cost < T.get(open[k]).cost) k = i; const X = open.splice(k, 1)[0], c = T.get(X).cost; if (done.has(X)) continue; done.add(X);
+        for (const a of X.arms) { const Y = a.end ? a.l.A : a.l.B, n = c + a.l.len + (Y.roads > 2 ? 12 : 0), o = T.get(Y); if (n < 450 && !(o && o.cost <= n)) { T.set(Y, { cost: n, l: a.l, from: X }); open.push(Y); } }
+      }
+      return (J.tree = T);
     }
-    free(cr) {                       // kommt gerade ein Auto?
-      const mx = (cr.a[0] + cr.b[0]) / 2, my = (cr.a[1] + cr.b[1]) / 2, h = hyp(cr.b[0] - cr.a[0], cr.b[1] - cr.a[1]) / 2;
-      for (const c of this.cars) { const x = mx - c.fx, y = my - c.fy; if (x > 45 || x < -45 || y > 45 || y < -45) continue; const f = x * c.dx + y * c.dy, side = Math.abs(x * c.dy - y * c.dx); if (side < h + 1 && f > -c.L - 1.5 && f < 1) return false; if (c.there) continue;
-        const ux = (cr.b[0] - cr.a[0]) / (h * 2 || 1), uy = (cr.b[1] - cr.a[1]) / (h * 2 || 1); for (let d = 0; d < 4 + Math.max(c.v, c.go ? 3 : 0) * (h * 2 / 1.5 * 0.7 + 1); d += 1.5) { const p = this.along(c, d), e = (p[0] - mx) * ux + (p[1] - my) * uy, o = Math.abs((p[0] - mx) * uy - (p[1] - my) * ux); if (Math.abs(e) < h && o < 1.9) return false; } }
+    /** Neues Ziel aussuchen: eine Kreuzung in der Umgebung, möglichst nicht gleich wieder zurück. */
+    plan(w, J) {
+      const T = this.tree(J), all = [...T.keys()].filter((X) => X !== J && X.arms.length > 1); let best = null;
+      for (let k = 0; k < 8 && all.length; k++) { let X = this.any(all); const trip = [], far = T.get(X).cost; while (X !== J) { const t = T.get(X); trip.push(t.l); X = t.from; } trip.reverse(); if (trip[0] === w.l) continue; if (!best || far > 110) best = trip; if (far > 110) break; }
+      return best;
+    }
+    /** Am Ende der Strecke: nächste Strecke des Weges suchen und dafür um die Ecke oder über die Straße gehen. */
+    corner(w) {
+      const l = w.l, end = w.dir > 0 ? 1 : 0, J = end ? l.B : l.A, n = J.arms.length, i = J.arms.findIndex((a) => a.l === l && a.end === end), back = () => { w.dir = -w.dir; w.trip = null; w.off = -w.off; };
+      if (n === 1) return back();                                                          // Sackgasse oder Kartenrand: umdrehen
+      if (!w.trip || !w.trip.length || !J.arms.some((a) => a.l === w.trip[0] && a.l !== l)) w.trip = this.plan(w, J);
+      const next = w.trip && w.trip.shift(); let goal = J.arms.findIndex((a, k) => a.l === next && k !== i); if (goal < 0) { w.trip = null; goal = (i + 1 + Math.floor(this.rnd() * (n - 1))) % n; }
+      const jit = (w.jit === undefined ? (w.jit = this.rnd() * 1.8 - 0.9) : w.jit), step = (k, r) => (k + (r > 0 ? 1 : n - 1)) % n;
+      const spot = (k, r) => { const a = J.arms[k], out = a.end ? -1 : 1, side = r * out, lat = this.lat({ l: a.l, off: w.off }); let s, p; for (let far = 0; far < 14; far += 2) { s = clamp(a.end ? a.l.len - a.gap - jit - far : a.gap + jit + far, 0, a.l.len); p = this.curb(a.l, s, side, lat); if (!this.asphalt(p)) break; } return [side, p, out, s]; };
+      const count = (r) => { let k = step(i, r), h = 0; while (k !== goal) { if (J.arms[k].l.drive) h++; k = step(k, r); } return h; };
+      w.path = []; let rot = w.side * w.dir > 0 ? 1 : -1, last = i;                          // rot > 0: gegen den Uhrzeigersinn um die Kreuzung
+      const cross = (k, r) => { const p = spot(k, r)[1], q = spot(k, -r)[1]; w.path.push(p); if (J.arms[k].l.drive) q.cross = { a: p, b: q, z: this.arm(J.arms[k]) }; w.path.push(q); };
+      const bend = (k) => { const A = J.arms[last].ang, B = J.arms[k].ang; let d = (rot > 0 ? B - A : A - B) % (Math.PI * 2); if (d <= 0) d += Math.PI * 2; if (d > 3.5) { const m = A + rot * d / 2, r = Math.max(...J.arms.map((a) => (a.l.drive ? a.l.half : 0))) + WALKWAY / 2; w.path.push([J.x + Math.cos(m) * r, J.y + Math.sin(m) * r]); } last = k; };
+      if (count(rot) > count(-rot) + (l.drive ? 1 : 0)) { cross(i, -rot); rot = -rot; }      // andersherum sind es weniger Straßen
+      let k = step(i, rot); while (k !== goal) { bend(k); cross(k, rot); k = step(k, rot); } bend(k);
+      const [side, p, out, s] = spot(k, rot); w.path.push(p); w.path = this.guard(w, w.path); Object.assign(w, { l: J.arms[k].l, side, dir: out, s });
+    }
+
+    // ---------- Überwege ----------
+    /** Auch wo Wege schräg über eine Fahrbahn führen, wird das ein Überweg. Mitten auf der Straße gibt es keinen Halt. */
+    guard(w, path) {
+      const out = []; let a = [w.x, w.y], skipped = false;
+      path.forEach((q, i) => {
+        if (i < path.length - 1 && this.asphalt(q)) { skipped = true; return; } const x = q[0] - a[0], y = q[1] - a[1], d = hyp(x, y); let on = false; for (let k = 0.6; k < d && !on; k += 1.2) on = !!this.asphalt([a[0] + x * k / d, a[1] + y * k / d]);
+        if (!on) q.cross = null; else if (skipped || !q.cross || hyp(q.cross.a[0] - a[0], q.cross.a[1] - a[1]) > 0.5) q.cross = { a, b: q, z: this.zebra(a, q) };
+        if (q.cross && !q.cross.z.hits) q.cross = null;                                      // streift nur den Rand
+        if (q.cross && !out.length && this.asphalt(a)) { q.cross.ok = true; this.take(w, q.cross.z); } out.push(q); a = q; skipped = false;
+      });
+      return out;
+    }
+    /** Überweg quer über diesen Straßenarm, wird einmal berechnet. */
+    arm(a) { if (!a.z) { const q = at(a.l, a.end ? a.l.len - a.gap : a.gap, [0, 0, 0, 0]), h = a.l.half + 0.8; a.z = this.zebra([q[0] + q[3] * h, q[1] - q[2] * h], [q[0] - q[3] * h, q[1] + q[2] * h]); } return a.z; }
+    /** Sucht alle Fahrspuren, die die Linie a-b kreuzen. n = so viele Leute gehen gerade hinüber. */
+    zebra(a, b) {
+      const z = { a, b, n: 0, hits: 0 }, x = b[0] - a[0], y = b[1] - a[1], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      const hit = (t) => { for (let i = 0; i < t.pts.length - 1; i++) { const p = t.pts[i], q = t.pts[i + 1], u = q[0] - p[0], v = q[1] - p[1], det = x * v - y * u; if (Math.abs(det) < 1e-6) continue; const cx = p[0] - a[0], cy = p[1] - a[1], k = (cx * v - cy * u) / det, m = (cx * y - cy * x) / det; if (k >= 0 && k <= 1 && m >= 0 && m <= 1) { z.hits++; (t.z || (t.z = [])).push({ z, s: t.cum[i] + m * (t.cum[i + 1] - t.cum[i]) }); return; } } };
+      for (const L of this.lanes) hit(L); for (const J of this.road.joints) if (Math.abs(J.x - mx) < 40 && Math.abs(J.y - my) < 40) for (const L of J.ins) for (const m of moves(L)) hit(m); return z;
+    }
+    take(w, z) { w.on = z; if (!z.n++) this.busy.push(z); }
+    held(t, max) { return !!t.z && t.z.some((h) => h.z.n > 0 && !(h.s > max)); }
+    /** Haltelinie: so viele Meter vor dem Ende der Spur, damit der Überweg frei bleibt. */
+    line(t, s) { let r = 0; if (t.z) for (const h of t.z) { const d = t.len - h.s; if (d < 9 && s < h.s - 0.5) r = Math.max(r, d + STOP - 0.4); } return Math.min(r, t.len * 0.6); }
+    /** Meter bis zum Überweg z (oder zum nächsten besetzten, wenn z fehlt), 1000 = keiner auf dem Weg. */
+    toZebra(c, z) {
+      let base = -c.s, t = c.on, best = 1e3; for (let i = 0; i < 3 && t; i++) { if (t.z) for (const h of t.z) if (z ? h.z === z : h.z.n > 0) { const d = base + h.s; if (d > (z ? -1.5 : 0.2) && d < best) best = d; } base += t.len; t = t.in ? t.out : c.go || (z && c.wait > 5) ? c.next : null; }
+      return best;
+    }
+    /** Darf man jetzt losgehen? Nichts steht im Weg, und jedes Auto ist weit genug weg oder kann gut anhalten. */
+    clear(w, cr) {
+      const z = cr.z, dx = cr.b[0] - cr.a[0], dy = cr.b[1] - cr.a[1], len = hyp(dx, dy), T = len / (w.speed * 1.15) + 0.6; for (let d = 1; d < len; d += 1.3) if (this.body(cr.a[0] + dx * d / len, cr.a[1] + dy * d / len)) return false;
+      const waited = w.waited || 0;
+      for (const c of this.cars) {
+        if (c.dead || c.there || Math.abs(c.fx - w.x) > 75 || Math.abs(c.fy - w.y) > 75) continue; const d = this.toZebra(c, z); if (d > 70) continue;
+        if (c.wait > 5 && !c.go && !c.on.in) { if (c.wait > waited && waited < 15) return false; continue; }   // wartet schon länger als wir
+        if (d < 1 + c.v * c.v / 4) return false; if (c.v > 0.3 && d / Math.max(c.v, 3) > T) continue;
+        if (!c.on.in && !c.go && c.v < 0.3 && c.on.len - c.s < 14) continue;                 // steht an der Haltelinie und darf selbst noch nicht
+        if (c.job ? waited < 20 : waited < 1.5 || (c.wait > waited && waited < 12)) return false;   // LKW haben Vorrang, Autos halten nach kurzer Zeit
+      }
       return true;
     }
     stepWalker(w, dt) {
       if (w.wait > 0) { w.wait -= dt; w.moving = 0; if (w.wait <= 0 && w.after) { const f = w.after; w.after = null; f(w); } return; }
-      let left = w.speed * dt; w.road = false; const wx = w.x, wy = w.y;
-      this.walk(w, left, dt);
-      if (!w.hidden && (w.x !== wx || w.y !== wy)) {        // nie durch ein Auto laufen: stehen bleiben, bis es weg ist
-        const c = this.body(w.x, w.y), deep = c && this.deep; if (c && !(this.body(wx, wy) === c && deep <= this.deep + 0.001)) { const back = w.path ? null : w.s - w.dir * left; w.x = wx; w.y = wy; if (back !== null && w.l && !w.path) w.s = clamp(back, 0, w.l.len); w.moving = 0; w.stuck = (w.stuck || 0) + dt; w.road = !!w.path; } else w.stuck = Math.max(0, (w.stuck || 0) - dt);
+      const left = w.speed * dt, wx = w.x, wy = w.y; this.walk(w, left, dt);
+      if (!w.hidden && (w.x !== wx || w.y !== wy)) {        // nie durch ein Auto laufen
+        const c = this.body(w.x, w.y), deep = c && this.deep; if (c && !(this.body(wx, wy) === c && deep <= this.deep + 0.001)) { const tx = w.x - wx, ty = w.y - wy; w.x = wx; w.y = wy; if (w.path) this.skirt(w, c, tx, ty, left); else { w.s = clamp(w.s - w.dir * left, 0, w.l ? w.l.len : 0); w.moving = 0; } }
       }
-      if (w.stuck > 1.5 && w.path && !w.calm && !(w.shy > 0)) { w.stuck = 0; w.shy = 6; w.path = null; w.then = null; this.rejoin(w); }   // zurück zum Gehweg, das Auto darf weiter
-      if (w.shy > 0) { w.shy -= dt; if (w.stuck > 0.4) w.road = false; }
-      if (w.road || w.moving) this.dodge(w, dt);
+      if (w.path && !w.calm && !w.on && !w.hidden) { w.look = (w.look || 0) - dt; if (w.look <= 0) { w.look = 0.3; w.road = !!this.asphalt([w.x, w.y]); } } else w.road = false;
+      this.dodge(w, dt);
+    }
+    /** Um ein stehendes Auto herumgehen: an der Seite entlang, dann vorn oder hinten vorbei. */
+    skirt(w, c, tx, ty, left) {
+      const u = (w.x - c.x) * c.dx + (w.y - c.y) * c.dy, f = tx * c.dx + ty * c.dy, r = tx * c.dy - ty * c.dx; let k, x, y; if (w.car !== c) { w.car = c; w.way = c.v > 0.5 ? -1 : Math.abs(f) > left * 0.3 ? Math.sign(f) : u < 0 ? -1 : 1; }
+      if (Math.abs(u) > c.L / 2 + 0.4) { k = r < 0 ? -1 : 1; x = c.dy * k; y = -c.dx * k; } else { k = w.way; x = c.dx * k; y = c.dy * k; }
+      if (!this.body(w.x + x * left, w.y + y * left)) { w.x += x * left; w.y += y * left; w.moving = w.speed; } else w.moving = 0;
     }
     /** Kommt ein Auto beim Abbiegen zu nah, macht man einen Schritt zur Seite. */
     dodge(w, dt) {
       const c = w.hidden ? null : this.body(w.x, w.y); if (!c || this.deep < 0.2) return; const u = w.x - c.x, v = w.y - c.y, f = u * c.dx + v * c.dy, s = u * c.dy - v * c.dx, k = Math.min(this.deep - 0.15, dt * 3);
       if (c.L / 2 + 0.45 - Math.abs(f) < (c.W || 0.98) + 0.32 - Math.abs(s)) { const q = f < 0 ? -k : k; w.x += c.dx * q; w.y += c.dy * q; } else { const q = s < 0 ? -k : k; w.x += c.dy * q; w.y -= c.dx * q; }
     }
+    /** Leute halten ein wenig Abstand zueinander, damit niemand ineinander steht. */
+    apart(dt) {
+      const g = this.crowd || (this.crowd = new Map()); g.clear(); for (const w of this.walkers) { if (w.hidden || w.calm || w.wait > 0) continue; const x = Math.floor(w.x), y = Math.floor(w.y); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const o of g.get((x + i) * 1e5 + y + j) || []) this.push(w, o, dt); const k = x * 1e5 + y, l = g.get(k); if (l) l.push(w); else g.set(k, [w]); }
+    }
+    push(a, b, dt) {
+      const x = a.x - b.x, y = a.y - b.y, d = hyp(x, y) || 0.01, k = 0.85 - d; if (k <= 0) return; const m = Math.min(k / 2, dt * 0.7), ux = d > 0.02 ? x / d : 1, uy = d > 0.02 ? y / d : 0;
+      for (const [w, s] of [[a, 1], [b, -1]]) { if (!w.path && w.l) { const q = at(w.l, w.s, this.q4 || (this.q4 = [0, 0, 0, 0])), side = (ux * q[3] - uy * q[2]) * s * w.side; w.off = clamp(w.off + (Math.abs(side) < 0.2 ? w.dir * w.side * 0.5 : side) * m, -0.8, 0.9); } else if (!w.on && !this.asphalt([w.x + ux * s * m, w.y + uy * s * m])) { w.x += ux * s * m; w.y += uy * s * m; } }
+    }
     walk(w, left, dt) {
       if (w.path) {
         while (left > 0 && w.path.length) {
           const q = w.path[0], x = q[0] - w.x, y = q[1] - w.y, d = hyp(x, y);
-          if (q.cross && !q.cross.ok) { if (!this.free(q.cross)) { w.moving = 0; this.turn(w, x, y, dt); return; } q.cross.ok = true; }
-          if (q.cross) left *= 1.15; w.road = !w.calm; if (d <= left) { w.x = q[0]; w.y = q[1]; left -= d; w.path.shift(); } else { w.x += x / d * left; w.y += y / d * left; left = 0; } w.moving = w.speed; this.turn(w, x, y, dt);
+          if (q.cross && !q.cross.ok) {
+            w.waited = (w.waited || 0) + dt; w.peek = (w.peek || 0) - dt; const go = w.peek <= 0 && this.clear(w, q.cross); if (w.peek <= 0) w.peek = 0.2;
+            if (!go) { w.moving = 0; this.turn(w, x, y, dt); return; } q.cross.ok = true; w.waited = 0; this.take(w, q.cross.z);
+          }
+          if (q.cross) left *= 1.15; if (d <= left) { w.x = q[0]; w.y = q[1]; left -= d; w.path.shift(); if (q.cross) w.on = null; } else { w.x += x / d * left; w.y += y / d * left; left = 0; } w.moving = w.speed; this.turn(w, x, y, dt);
         }
         if (w.path.length) return; w.path = null; if (w.then) { const f = w.then; w.then = null; f(w); return; } if (!w.l) this.rejoin(w); return;
       }
@@ -347,7 +428,7 @@
       const x = p[0] - w.x, y = p[1] - w.y, d = hyp(x, y), max = w.speed * dt * 1.6; w.x += d > max ? x / d * max : x; w.y += d > max ? y / d * max : y; w.moving = w.speed; if (d > 1e-4) this.turn(w, x, y, dt);
     }
     /** Zurück auf den nächsten Gehweg. */
-    rejoin(w) { const n = this.nearest([w.x, w.y], 200); if (!n) { w.dead = true; return; } Object.assign(w, { l: n.l, s: n.s, side: n.side, dir: this.rnd() < 0.5 ? 1 : -1, calm: false }); w.path = [this.curb(n.l, n.s, n.side, this.lat(w))]; }
+    rejoin(w) { const n = this.nearest([w.x, w.y], 200); if (!n) { w.dead = true; return; } Object.assign(w, { l: n.l, s: n.s, side: n.side, dir: this.rnd() < 0.5 ? 1 : -1, calm: false, trip: null, on: null }); w.path = [this.curb(n.l, n.s, n.side, this.lat(w))]; }
     turn(w, x, y, dt) { let d = Math.atan2(-x, y) - w.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); w.yaw += d * Math.min(1, dt * 9); }
     /** Nächster Gehweg zu einem Punkt: Strecke, Meter, Seite. */
     nearest(p, max) {
@@ -357,7 +438,8 @@
     step(dt) {
       if (!this.road) return; this.time += dt; this.hot = this.walkers.filter((w) => w.road && !w.hidden);
       for (const c of this.cars) if (!c.dead && !c.there) this.stepCar(c, dt); this.sortCars();
-      for (const w of this.walkers) this.stepWalker(w, dt);
+      for (const z of this.busy) z.n = 0; this.busy.length = 0; for (const w of this.walkers) if (w.on && !w.dead) this.take(w, w.on);
+      for (const w of this.walkers) this.stepWalker(w, dt); this.apart(dt);
       if (this.cars.some((c) => c.dead)) { for (const c of this.cars) if (c.dead) { this.drop(c); if (!c.job && c.away) this.keep(c); } this.cars = this.cars.filter((c) => !c.dead); }
       if (this.cars.some((c) => c.there)) this.cars = this.cars.filter((c) => !c.there);
       if (this.walkers.some((w) => w.dead)) this.walkers = this.walkers.filter((w) => { if (w.dead && w.free) w.free(); return !w.dead; });

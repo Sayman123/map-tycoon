@@ -1,10 +1,14 @@
 {
-  "version": "0.7.1",
-  "file": "game-0.7.1.json.gz",
-  "size": 1507428,
-  "sha256": "6cd46144fb1038fb0136ab66a9a02ea07a95098bc730b40cfc535530b1ff3f1f",
+  "version": "0.8.0",
+  "file": "game-0.8.0.json.gz",
+  "size": 1524435,
+  "sha256": "88b8ca4f86af968156d8750e1fd04724d6c41259258e105316be6f486ba04d2d",
   "notes": [
-    "Beim Start erscheint sofort ein Fenster mit Ladebild",
-    "Ein abgebrochener Start wirft die neue Version nicht mehr weg"
+    "Fußgänger suchen sich echte Wege und laufen LKW nicht mehr vor die Räder",
+    "Die rote Linie verschwindet hinter dem LKW",
+    "Ware kommt erst an, wenn der LKW da ist, und wird sichtbar ausgeladen",
+    "Strommasten verbinden weit entfernte Anlagen mit deinem Speicher",
+    "Lichtpunkte zeigen, wo gerade Strom fließt",
+    "Neuer Brunnen und aufgeräumte Oberfläche"
   ]
 }

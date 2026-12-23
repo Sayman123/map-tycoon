@@ -131,3 +131,21 @@ p.trip{margin:9px 0 0}.firm small{display:flex;align-items:center;gap:5px}.firm 
 /* Ladebild, bis die Karte bereit ist */
 #loading{position:fixed;z-index:20;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0d2c44;color:#fff;text-align:center;padding:24px}#loading img{border-radius:22px}#loading b{font-size:24px;font-weight:800}#loading p{max-width:400px;min-height:66px;color:#c9dbe6}
 #loading i{width:180px;height:6px;border-radius:3px;background:#1f4a68;overflow:hidden;position:relative}#loading i::after{content:'';position:absolute;inset:0;width:40%;border-radius:3px;background:var(--sun);animation:slide 1.3s ease-in-out infinite alternate}@keyframes slide{to{transform:translateX(150%)}}
+
+/* Lieferung */
+.trip > span { flex: 1; min-width: 0; }
+.drive { display: block; height: 5px; margin-top: 6px; border-radius: 3px; background: rgba(20, 40, 50, .12); overflow: hidden; }
+.drive u { display: block; height: 100%; border-radius: 3px; background: var(--red, #d93a26); transition: width .6s linear; }
+.pop { pointer-events: none; }
+.pop b { display: block; padding: 3px 9px; border-radius: 12px; background: #fff; color: #1f7a45; font-size: 14px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); animation: pop 1.7s ease-out forwards; }
+@keyframes pop { 0% { opacity: 0; transform: translateY(8px) scale(.8); } 15% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-46px); } }
+
+/* Übersichtlicher: Untertitel im Kopf, Einstellungen zum Aufklappen */
+.head h2 small { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--soft); }
+.how { margin-top: 12px; border-radius: var(--r); background: var(--tint); padding: 0 12px; }
+.how summary { display: flex; align-items: center; gap: 10px; min-height: 52px; cursor: pointer; list-style: none; }
+.how summary::-webkit-details-marker { display: none; }
+.how summary::after { content: ''; width: 8px; height: 8px; margin: 0 4px 4px auto; border: solid var(--soft); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
+.how[open] summary::after { transform: rotate(-135deg); margin-bottom: -4px; }
+.how summary small { display: block; color: var(--soft); font-size: 13px; }
+.how[open] { padding-bottom: 12px; }

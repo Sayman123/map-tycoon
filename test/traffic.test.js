@@ -21,7 +21,7 @@ test('Autos fahren nicht ineinander und bleiben nicht hängen', () => {
 });
 test('Fußgänger laufen auf Gehwegen, kommen voran und bilden keine Haufen', () => {
   const S = new T.Sim(rnd); S.setRoads(town(), [0, 0], 320); fill(S, 40, 200); const was = S.walkers.map((w) => [w, w.x, w.y]); let onRoad = 0, n = 0;
-  for (let i = 0; i < 60 * 90; i++) { S.step(1 / 60); if (i % 120 === 0) for (const w of S.walkers) { n++; if (!w.road && S.road.links.some((l) => { const [a, b] = [l.pts[0], l.pts[l.pts.length - 1]], x = b[0] - a[0], y = b[1] - a[1], t = Math.max(0, Math.min(1, ((w.x - a[0]) * x + (w.y - a[1]) * y) / (x * x + y * y))); return Math.hypot(a[0] + x * t - w.x, a[1] + y * t - w.y) < l.half - 0.3; })) onRoad++; } }
+  for (let i = 0; i < 60 * 90; i++) { S.step(1 / 60); if (i % 120 === 0) for (const w of S.walkers) { n++; if (!w.road && !w.on && S.road.links.some((l) => { const [a, b] = [l.pts[0], l.pts[l.pts.length - 1]], x = b[0] - a[0], y = b[1] - a[1], t = Math.max(0, Math.min(1, ((w.x - a[0]) * x + (w.y - a[1]) * y) / (x * x + y * y))); return Math.hypot(a[0] + x * t - w.x, a[1] + y * t - w.y) < l.half - 0.3; })) onRoad++; } }
   assert.ok(onRoad / n < 0.02, 'auf der Fahrbahn ' + onRoad / n); const still = was.filter(([w, x, y]) => Math.hypot(w.x - x, w.y - y) < 3).length; assert.ok(still < 12, 'stehen geblieben ' + still);
   for (const w of S.walkers) assert.ok(S.walkers.filter((o) => Math.hypot(o.x - w.x, o.y - w.y) < 1.5).length < 8);
 });
