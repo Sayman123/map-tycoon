@@ -3,6 +3,8 @@
 'use strict';
 const GameMap = (() => {
   const E = Engine, FONT = ['Rubik,Arial,sans-serif'], TILES = 'https://tiles.openfreemap.org/planet';
+  // Farben der Häuser: bewohnt, leer, Firma zu kaufen, unverkäuflich
+  const KIND = { bewohnt: '#7cc784', leer: '#f6cf4a', gewerbe: '#5a9fe0', gesperrt: '#b6bcc2' };
   const NPC_COLOR = '#6d7f8a', empty = { type: 'FeatureCollection', features: [] };
   const fc = (features) => ({ type: 'FeatureCollection', features });
   let map, world = { buildings: [], players: [] }, colors = {}, ships = [], me = null, offset = 0, onPick = () => {}, tilesOk = true;
@@ -25,7 +27,16 @@ const GameMap = (() => {
     });
     return fc(f);
   }
-  const road = (id, cls, color, w, minzoom) => ({ id, type: 'line', source: 'osm', 'source-layer': 'transportation', minzoom, filter: ['in', ['get', 'class'], ['literal', cls]], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], minzoom - 1, 0.4, 14, w, 19, w * (id === 'path' ? 5 : 14)] } });
+  // Ab Zoom 14 in echter Breite (Meter), damit Autos und Gehwege genau auf die Straße passen
+  const metres = (m, lat) => { const k = 78271.5 * Math.cos(lat * Math.PI / 180), at = (z) => (Array.isArray(m) ? ['*', m, 2 ** z / k] : m * 2 ** z / k); return [14, at(14), 22, at(22)]; };
+  const wide = (extra) => ['+', extra, ['match', ['get', 'class'], ...Object.entries(Traffic.ROADS).flatMap(([c, r]) => [c, ['case', ['has', 'oneway'], r.one, r.w]]), 4]];
+  const REAL = { walkway: [wide(Traffic.WALKWAY * 2), 0], street: [wide(0), 0.6], main: [wide(0), 1], primary: [wide(0), 1.4], motorway: [wide(0), 1.6], path: [2, 0.4], lane: [0.16, 0] };
+  const lineWidth = (id, lat) => ['interpolate', ['exponential', 2], ['zoom'], ...(id === 'walkway' || id === 'lane' ? [] : [6, REAL[id][1] * 0.4, 11, REAL[id][1]]), ...metres(REAL[id][0], lat)];
+  const road = (id, cls, color, w, minzoom) => ({ id, type: 'line', source: 'osm', 'source-layer': 'transportation', minzoom, filter: ['all', ['in', ['get', 'class'], ['literal', cls]], ['!=', ['get', 'brunnel'], 'tunnel'], ['!', ['in', ['get', 'subclass'], ['literal', ['platform', 'corridor', 'cycleway']]]]], layout: { 'line-cap': id === 'lane' ? 'butt' : 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': lineWidth(id, 50) } });
+  let lat0 = 50;
+  function fitRoads() { const l = map.getCenter().lat; if (map.getZoom() < 12.5 || Math.abs(Math.cos(l * Math.PI / 180) / Math.cos(lat0 * Math.PI / 180) - 1) < 0.02) return; lat0 = l; for (const id in REAL) map.setPaintProperty(id, 'line-width', lineWidth(id, l)); }
+  const near = (far, close) => ['interpolate', ['linear'], ['zoom'], 14.6, far, 16, close];
+  function dashes() { const l = road('lane', ['minor', 'secondary', 'tertiary', 'primary', 'trunk'], '#ffffff', 0, 16.3); l.filter.push(['!', ['has', 'oneway']]); l.paint['line-dasharray'] = [16, 22]; return l; }
   const area = (id, layer, cls, color, minzoom) => ({ id, type: 'fill', source: 'osm', 'source-layer': layer, minzoom, filter: ['in', ['get', 'class'], ['literal', cls]], paint: { 'fill-color': color } });
 
   function style() {
@@ -38,6 +49,7 @@ const GameMap = (() => {
         labels: { type: 'geojson', data: labelData() },
         osm: { type: 'vector', url: TILES, attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Daten von <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
         firms: { type: 'geojson', data: empty }, models: { type: 'geojson', data: empty }, ghost: { type: 'geojson', data: empty }, ghostPoint: { type: 'geojson', data: empty },
+        kinds: { type: 'geojson', data: empty, maxzoom: 14, tolerance: 0, buffer: 8 }, shops: { type: 'geojson', data: empty },
         range: { type: 'geojson', data: empty }, routes: { type: 'geojson', data: empty }, ships: { type: 'geojson', data: empty },
       },
       layers: [
@@ -49,11 +61,13 @@ const GameMap = (() => {
         { id: 'park', type: 'fill', source: 'osm', 'source-layer': 'park', minzoom: 10, paint: { 'fill-color': '#bcdb98', 'fill-opacity': 0.6 } },
         { id: 'river', type: 'line', source: 'osm', 'source-layer': 'waterway', minzoom: 7, paint: { 'line-color': '#4fabcb', 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 7, 0.6, 18, 10] } },
         { id: 'water', type: 'fill', source: 'osm', 'source-layer': 'water', minzoom: 6, paint: { 'fill-color': '#4fabcb' } },
-        road('path', ['path', 'track'], '#ddd6bb', 0.7, 14), road('street', ['minor', 'service'], '#ffffff', 2, 12), road('main', ['secondary', 'tertiary'], '#ffffff', 3.4, 9), road('primary', ['primary', 'trunk'], '#ffe08a', 4.2, 7), road('motorway', ['motorway'], '#f7ab4f', 5, 6),
+        road('path', ['path', 'track'], '#ddd6bb', 0.7, 14), road('walkway', ['minor', 'secondary', 'tertiary', 'primary'], '#f3efe4', 0, 14.6), road('street', ['minor', 'service'], near('#ffffff', '#c3c8cc'), 2, 12), road('main', ['secondary', 'tertiary'], near('#ffffff', '#b9bfc4'), 3.4, 9), road('primary', ['primary', 'trunk'], near('#ffe08a', '#b3babf'), 4.2, 7), road('motorway', ['motorway'], near('#f7ab4f', '#a9b1b7'), 5, 6), dashes(),
         { id: 'rail', type: 'line', source: 'osm', 'source-layer': 'transportation', minzoom: 11, filter: ['==', ['get', 'class'], 'rail'], paint: { 'line-color': '#8b98a0', 'line-width': 1.2, 'line-dasharray': [3, 2] } },
         { id: 'borders', type: 'line', source: 'land', maxzoom: 6, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.5, 6, 1.6] } },
         { id: 'borders2', type: 'line', source: 'osm', 'source-layer': 'boundary', minzoom: 6, filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]], paint: { 'line-color': '#8b6f8f', 'line-width': 1.6 } },
+        { id: 'streets', type: 'symbol', source: 'osm', 'source-layer': 'transportation_name', minzoom: 15, layout: { 'symbol-placement': 'line', 'symbol-spacing': 480, 'text-field': ['coalesce', ['get', 'name:de'], ['get', 'name']], 'text-font': FONT, 'text-size': 12 }, paint: { 'text-color': '#52697a', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
         { id: 'houses', type: 'fill-extrusion', source: 'osm', 'source-layer': 'building', minzoom: 13.5, filter: ['!', ['has', 'hide_3d']], paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, '#fbf6ea', 40, '#efe3d0', 150, '#cfdbe4'], 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.95 } },
+        { id: 'kinds', type: 'fill-extrusion', source: 'kinds', minzoom: 14.3, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 1 } },
         { id: 'ghost', type: 'fill-extrusion', source: 'ghost', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 0.75 } },
         { id: 'models', type: 'fill-extrusion', source: 'models', minzoom: 13, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'] } },
         { id: 'range', type: 'line', source: 'range', paint: { 'line-color': '#d93a26', 'line-width': 2.5, 'line-dasharray': [2, 1.5] } },
@@ -61,7 +75,7 @@ const GameMap = (() => {
         { id: 'countryNames', type: 'symbol', source: 'labels', maxzoom: 6, filter: ['all', ['has', 'country'], ['>=', ['zoom'], ['get', 'z']]], layout: { 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 1, 11, 6, 19], 'symbol-sort-key': ['-', 0, ['get', 'p']], 'text-max-width': 7 }, paint: { 'text-color': '#4b6535', 'text-halo-color': 'rgba(255,255,255,.75)', 'text-halo-width': 1.4 } },
         { id: 'cityNames', type: 'symbol', source: 'labels', maxzoom: 13, filter: ['all', ['!', ['has', 'country']], ['>=', ['zoom'], ['get', 'z']]], layout: { 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 7, ['case', ['>', ['get', 'p'], 1e6], 17, 13], 12, ['case', ['>', ['get', 'p'], 1e6], 23, 17]], 'symbol-sort-key': ['-', 0, ['get', 'p']] }, paint: { 'text-color': '#12324a', 'text-halo-color': 'rgba(255,255,255,.9)', 'text-halo-width': 1.6 } },
         { id: 'places', type: 'symbol', source: 'osm', 'source-layer': 'place', minzoom: 10, maxzoom: 15.5, filter: ['in', ['get', 'class'], ['literal', ['village', 'suburb', 'quarter', 'neighbourhood', 'hamlet']]], layout: { 'text-field': ['coalesce', ['get', 'name:de'], ['get', 'name:latin'], ['get', 'name']], 'text-font': FONT, 'text-size': 13, 'text-max-width': 8 }, paint: { 'text-color': '#52697a', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
-        { id: 'streets', type: 'symbol', source: 'osm', 'source-layer': 'transportation_name', minzoom: 15, layout: { 'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name:de'], ['get', 'name']], 'text-font': FONT, 'text-size': 12 }, paint: { 'text-color': '#52697a', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
+        { id: 'shops', type: 'symbol', source: 'shops', minzoom: 15.8, layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-size': ['interpolate', ['linear'], ['zoom'], 15.8, 0.5, 18, 0.72], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 16, ['literal', [0, -14]], 18, ['literal', [0, -70]], 20, ['literal', [0, -220]]], 'text-field': ['step', ['zoom'], '', 17.2, ['get', 'n']], 'text-font': FONT, 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true, 'text-max-width': 9 }, paint: { 'text-color': '#1d4f86', 'text-halo-color': '#fff', 'text-halo-width': 1.6 } },
         { id: 'firms', type: 'symbol', source: 'firms', layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 1, ['get', 's0'], 7, ['get', 's1'], 15, 1, 18, 0.75], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0, 0]], 17, ['literal', [0, -34]], 19, ['literal', [0, -130]], 20, ['literal', [0, -215]]], 'symbol-sort-key': ['get', 'k'], 'text-field': ['step', ['zoom'], '', 11, ['get', 'n']], 'text-font': FONT, 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true, 'text-max-width': 9 }, paint: { 'text-color': '#12324a', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
         { id: 'ships', type: 'symbol', source: 'ships', layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-size': ['get', 's'] } },
         { id: 'ghostPoint', type: 'symbol', source: 'ghostPoint', layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true } },
@@ -128,13 +142,15 @@ const GameMap = (() => {
   // ---------- Spielobjekte ----------
   function setWorld(w, myId) {
     world = w; me = myId; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; });
-    map.getSource('firms').setData(fc(w.buildings.map((b) => {
-      const own = b.owner === me, npc = b.owner === E.NPC, c = npc ? NPC_COLOR : colors[b.owner];
+    feed('firms', fc(w.buildings.map((b) => {
+      const own = b.owner === me, npc = b.owner === E.NPC, c = npc ? KIND.gewerbe : colors[b.owner];
       return { type: 'Feature', properties: { id: b.id, n: b.name, k: own ? 3 : npc ? 1 : 2, s0: own ? 0.75 : npc ? 0.32 : 0.5, s1: own ? 0.95 : npc ? 0.6 : 0.8, icon: (b.sale && !own ? 'sale|' : 'pin|') + E.TYPES[b.type].icon + '|' + c }, geometry: { type: 'Point', coordinates: b.pos } };
     })));
-    map.getSource('models').setData(fc(w.buildings.flatMap((b) => { const c = b.owner === E.NPC ? NPC_COLOR : colors[b.owner]; return b.house ? [house(b.house, c)] : Life.has(b.type) ? [] : boxes(b.type, b.pos, c, b.level); })));
-    Life.setWorld(w, myId);
+    feed('models', fc(w.buildings.flatMap((b) => { const c = b.owner === E.NPC ? KIND.gewerbe : colors[b.owner]; return b.house ? [house(b.house, c)] : Life.has(b.type) ? [] : boxes(b.type, b.pos, c, b.level); })));
+    Life.setWorld(w, myId); if (kindsOn) paintKinds();
   }
+  /** Gibt Daten nur weiter, wenn sich etwas geändert hat. Jede Weitergabe kostet spürbar Rechenzeit. */
+  const fed = {}; function feed(id, data) { const k = JSON.stringify(data); if (fed[id] === k) return false; fed[id] = k; map.getSource(id).setData(data); return true; }
   const R = Math.PI / 180;
   function arc(a, b, t) {
     const v = (p) => [Math.cos(p[1] * R) * Math.cos(p[0] * R), Math.cos(p[1] * R) * Math.sin(p[0] * R), Math.sin(p[1] * R)], A = v(a), B = v(b);
@@ -158,9 +174,58 @@ const GameMap = (() => {
   let hadShips = false;
   function moveShips() {
     if (!ships.length && !hadShips) return;
+    const now = Date.now() + offset, z = map.getZoom(); if (hadShips && z > 9 && now - moveShips.at < 1500) return; moveShips.at = now;   // nah dran sieht man sie kaum, kosten aber viel
     hadShips = ships.length > 0;
-    const now = Date.now() + offset;
-    map.getSource('ships').setData(fc(ships.filter((s) => s.t1 > now).map((s) => ({ type: 'Feature', properties: { s: s.owner === me ? 1 : 0.7, icon: 'dot|' + (E.distKm(s.from, s.to) > 1200 ? 'plane' : 'truck') + '|' + (colors[s.owner] || NPC_COLOR) }, geometry: { type: 'Point', coordinates: arc(s.from, s.to, Math.min(1, Math.max(0, (now - s.t0) / (s.t1 - s.t0)))) } }))));
+    feed('ships', fc(ships.filter((s) => s.t1 > now).map((s) => ({ type: 'Feature', properties: { s: s.owner === me ? 1 : 0.7, icon: 'dot|' + (E.distKm(s.from, s.to) > 1200 ? 'plane' : 'truck') + '|' + (colors[s.owner] || NPC_COLOR) }, geometry: { type: 'Point', coordinates: arc(s.from, s.to, Math.min(1, Math.max(0, (now - s.t0) / (s.t1 - s.t0)))).map((v) => Math.round(v * 2 ** z * 3) / (2 ** z * 3)) } }))));
+  }
+
+  // ---------- Wohnhäuser, Firmen und öffentliche Gebäude ----------
+  const parts = new Map(); let kindsOn = true, shown = [];
+  /** Umriss leicht nach außen, damit Dach und Dachkante farbig über dem Haus liegen. */
+  function grow(ring, d) {
+    const n = ring.length - 1, ky = 110540, kx = 111320 * Math.cos(ring[0][1] * Math.PI / 180), p = ring.slice(0, n).map((q) => [(q[0] - ring[0][0]) * kx, (q[1] - ring[0][1]) * ky]), out = []; if (n < 3) return ring;
+    const nor = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l, (a[0] - b[0]) / l]; };
+    for (let i = 0; i < n; i++) { const u = nor(p[(i + n - 1) % n], p[i]), v = nor(p[i], p[(i + 1) % n]); let x = u[0] + v[0], y = u[1] + v[1]; const l = Math.hypot(x, y) || 1, k = d / Math.max(0.4, l / 2); x = x / l * k; y = y / l * k; out.push([ring[0][0] + (p[i][0] + x) / kx, ring[0][1] + (p[i][1] + y) / ky]); }
+    out.push(out[0]); return out;
+  }
+  const turned = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return a; };
+  /** Liest neue Kartenteile ein und bestimmt für jedes Haus die Art. */
+  function readKinds() {
+    if (!kindsOn || map.getZoom() < 14.3 || map.isMoving() || !map.isSourceLoaded('osm')) return;
+    const fresh = new Map(), get = (layer, f) => { for (const x of map.querySourceFeatures('osm', { sourceLayer: layer })) { if (x._z !== 14) continue; const k = x._x + '/' + x._y; if (parts.has(k)) continue; if (!fresh.has(k)) fresh.set(k, { houses: [], spots: [], areas: [] }); f(x, fresh.get(k)); } };
+    const polys = (g) => (g.type === 'MultiPolygon' ? g.coordinates : g.type === 'Polygon' ? [g.coordinates] : []), seen = new Set(map.querySourceFeatures('osm', { sourceLayer: 'building' }).map((x) => x._x + '/' + x._y));
+    if ([...seen].some((k) => !parts.has(k))) {
+      get('building', (x, t) => { if (x.properties.hide_3d) return; const h = Number(x.properties.render_height) || 6, b = Number(x.properties.render_min_height) || 0; for (const p of polys(x.geometry)) t.houses.push({ ring: p[0], holes: p.slice(1), height: h, base: b }); });
+      get('landuse', (x, t) => { for (const poly of polys(x.geometry)) t.areas.push({ c: x.properties.class, poly }); });
+      get('poi', (x, t) => { if (Kinds.wanted(x.properties)) t.spots.push({ p: x.properties, at: x.geometry.coordinates }); });
+      for (const [k, t] of fresh) if (seen.has(k)) { Kinds.classify(t.houses, t.spots, t.areas); t.houses.forEach((h, i) => { h.id = k + '/' + i; const out = Math.sign(turned(h.ring)) || 1; h.hull = [grow(h.ring, 0.25 * out), ...h.holes.map((r) => grow(r, 0.25 * out))]; delete h.holes; }); parts.set(k, t.houses); }
+      while (parts.size > 24) parts.delete(parts.keys().next().value);
+    }
+    const now = [...seen].filter((k) => parts.has(k)); if (now.join() !== shown.join()) { shown = now; twins(); paintKinds(true); }
+  }
+  /** Häuser auf der Grenze zweier Kartenteile kommen doppelt. Beide Hälften gelten als ein Haus. */
+  function twins() {
+    const edge = [], n = 2 ** 14; for (const k of shown) { const [x, y] = k.split('/').map(Number), a = x / n * 360 - 180, b = (x + 1) / n * 360 - 180, lat = (v) => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI, t = lat(y), u = lat(y + 1); for (const h of parts.get(k)) { h.twin = null; if (h.ring.some((p) => p[0] <= a || p[0] >= b || p[1] >= t || p[1] <= u)) edge.push([h, k]); } }
+    edge.sort((p, q) => q[0].area - p[0].area); edge.forEach(([h, k], i) => { for (let j = 0; j < i; j++) { const [o, l] = edge[j]; if (l === k || o.twin || o.height !== h.height || Math.abs(o.pos[0] - h.pos[0]) > 0.004 || Math.abs(o.pos[1] - h.pos[1]) > 0.003) continue; if (h.ring.some((p) => Kinds.inside(p, o.ring)) || o.ring.some((p) => Kinds.inside(p, h.ring))) { h.twin = o; break; } } });
+  }
+  const tint = (c, k) => '#' + [1, 3, 5].map((i) => Math.round(Math.min(255, Math.max(0, parseInt(c.slice(i, i + 2), 16) + k))).toString(16).padStart(2, '0')).join('');
+  const kindOf = (h, saved) => { const w = saved.get(Math.round(h.pos[0] * 2e4) + ',' + Math.round(h.pos[1] * 2e4)); return w ? (w.used ? 'mine' : w.buyer ? 'leer' : w.kind) : E.describeHouse(h, h.pos, Date.now() + offset, h.art).kind; };
+  function paintKinds(force) {
+    if (!kindsOn) return; const saved = new Map((world.houses || []).map((h) => [Math.round(h.pos[0] * 2e4) + ',' + Math.round(h.pos[1] * 2e4), h])), f = [], s = []; let sig = '';
+    for (const k of shown) for (const h of parts.get(k) || []) {
+      if (h.art === 'klein' || h.art === 'teil') continue; const one = h.twin || h, kind = kindOf(one, saved); sig += kind[2]; if (kind === 'mine') continue;
+      f.push({ type: 'Feature', properties: { id: h.id, c: tint(KIND[kind], (Math.abs(one.pos[0] * 1e6 | 0) % 5 - 2) * 5), h: h.height + 0.45, b: Math.max(h.base, h.height - Math.min(2.2, h.height * 0.3)) }, geometry: { type: 'Polygon', coordinates: h.hull } });
+      if (h.firma && !h.twin && kind === 'gewerbe') s.push({ type: 'Feature', properties: { id: h.id, n: h.label, icon: 'sale|' + E.TYPES[h.firma].icon + '|#2f75b8' }, geometry: { type: 'Point', coordinates: h.pos } });
+    }
+    if (!force && sig === paintKinds.sig) return; paintKinds.sig = sig; map.getSource('kinds').setData(fc(f)); map.getSource('shops').setData(fc(s));
+  }
+  function kinds(on) { kindsOn = on; if (on) { shown = []; readKinds(); } else for (const k of ['kinds', 'shops']) map.getSource(k).setData(empty); }
+  /** Haus unter dem Mauszeiger, samt Art, für die Spielregeln verpackt. */
+  function knownHouse(point) {
+    if (!kindsOn) return null; const f = map.queryRenderedFeatures(point, { layers: ['shops', 'kinds'] })[0]; if (!f) return null; const [x, y, i] = f.properties.id.split('/'); let h = (parts.get(x + '/' + y) || [])[i]; if (!h) return null; h = h.twin || h;
+    let ring = h.ring; if (ring.length > 80) { const k = Math.ceil(ring.length / 78); ring = ring.filter((_, n) => n % k === 0); ring.push(ring[0]); }
+    const raw = { ring, height: h.height, art: h.art, firma: h.firma, label: h.label };
+    try { const fp = E.footprint(raw, h.pos); return fp && { pos: h.pos, house: raw, size: fp.size, area: fp.area, height: fp.height, ring: fp.ring, art: h.art, firma: h.firma, label: h.label }; } catch (e) { return null; }
   }
 
   /** Grundriss des angeklickten echten Gebäudes, vereinfacht auf höchstens 80 Punkte. */
@@ -181,7 +246,7 @@ const GameMap = (() => {
 
   /** Steht hier ein Haus, eine Straße oder Wasser? */
   function blocked(pos) {
-    const p = map.project(pos), f = map.queryRenderedFeatures([[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]], { layers: ['houses', 'water', 'river', 'street', 'main', 'primary', 'motorway', 'rail'] })[0];
+    const p = map.project(pos), f = map.queryRenderedFeatures([[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]], { layers: ['houses', 'water', 'river', 'walkway', 'street', 'main', 'primary', 'motorway', 'rail'] })[0];
     return !f ? '' : f.layer.id === 'houses' ? 'Hier steht ein Haus.' : f.layer.id === 'water' || f.layer.id === 'river' ? 'Hier ist Wasser.' : 'Hier ist eine Straße oder ein Gleis.';
   }
   function range(pos, km) {
@@ -199,12 +264,12 @@ const GameMap = (() => {
     map.on('click', (e) => {
       const hit = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['firms'] }).sort((a, b) => b.properties.k - a.properties.k)[0];
       const l = e.lngLat.wrap(), pos = [l.lng, l.lat];
-      onPick({ pos, firm: hit && hit.properties.id, house: map.getZoom() >= 13.5 ? houseAt(e.point, pos) : null });
+      onPick({ pos, firm: hit && hit.properties.id, house: map.getZoom() >= 13.5 ? knownHouse(e.point) || houseAt(e.point, pos) : null });
     });
     map.on('mousemove', 'firms', () => { map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', 'firms', () => { map.getCanvas().style.cursor = ''; });
     await new Promise((r) => (map.isStyleLoaded() ? r() : map.once('style.load', r)));
-    Life.start(map); setInterval(moveShips, 100);
+    moveShips.at = 0; Life.start(map); setInterval(moveShips, 100); map.on('moveend', fitRoads); map.on('idle', readKinds); setInterval(() => { readKinds(); }, 1200); setInterval(() => { if (map.getZoom() > 14.3) paintKinds(); }, 20000);
     return map;
   }
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -218,5 +283,5 @@ const GameMap = (() => {
     if (on && !map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>' });
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.2 } : null);
   }
-  return { init, blocked, range, setWorld, setShips, ghost, fly, idle, terrain, get map() { return map; } };
+  return { KIND, kinds, get kindsOn() { return kindsOn; }, init, blocked, range, setWorld, setShips, ghost, fly, idle, terrain, get map() { return map; } };
 })();

@@ -10,10 +10,10 @@ InstallDir "$LOCALAPPDATA\Programs\${APP}"
 SetCompressor /SOLID lzma
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
-VIProductVersion "0.3.0.0"
+VIProductVersion "0.4.0.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "${APP} Installation"
-VIAddVersionKey "FileVersion" "0.3.0"
+VIAddVersionKey "FileVersion" "0.4.0"
 VIAddVersionKey "LegalCopyright" "${APP}"
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP}.exe"
@@ -34,13 +34,28 @@ Section
       Abort
     ${EndIf}
   ${EndIf}
+  ; Liegt das Spiel noch am alten Platz, zieht es um. Spielstaende sind davon nicht betroffen
+  StrCpy $R0 "$LOCALAPPDATA\Programs\${APP}"
+  ${If} $R0 != $INSTDIR
+  ${AndIf} ${FileExists} "$R0\Deinstallieren.exe"
+    retry2:
+    ClearErrors
+    Delete "$R0\${APP}.exe"
+    ${If} ${Errors}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Map-Tycoon ist noch offen. Bitte schließe das Spiel und versuche es noch einmal." IDRETRY retry2
+      Abort
+    ${EndIf}
+    ExecWait '"$R0\Deinstallieren.exe" /S _?=$R0'
+    Delete "$R0\Deinstallieren.exe"
+    RMDir "$R0"
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File /r "${SRC}/*.*"
   WriteUninstaller "$INSTDIR\Deinstallieren.exe"
   CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\${APP}.exe"
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${APP}.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "${APP}"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.3.0"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.4.0"
   WriteRegStr HKCU "${KEY}" "Publisher" "${APP}"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\${APP}.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"

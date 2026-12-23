@@ -1,11 +1,11 @@
 {
-  "version": "0.3.0",
-  "file": "game-0.3.0.json.gz",
-  "size": 1416818,
-  "sha256": "2c973ecfbe62e367a0a31af206ea701aef9ddd8caac4f10df5a2cf47e1634b76",
+  "version": "0.4.0",
+  "file": "game-0.4.0.json.gz",
+  "size": 1446867,
+  "sha256": "19c139a0fb4a968012296b10f694169a911c3f6e9a700c26354e9e521eab3b60",
   "notes": [
-    "Neuer Eiswagen, Baumenü mit eigenen Reitern",
-    "Solar und Wind selbst aufstellen, mit Stromspeicher",
-    "Häuser mit Bewohnern, Personal und Kunden auf der Straße"
+    "Echter Verkehr: Autos halten Abstand, Leute laufen auf Gehwegen",
+    "Hausfarben: grün bewohnt, gelb leer, blau Firma zu kaufen",
+    "Neue Auto- und Menschenmodelle, läuft flüssiger"
   ]
 }

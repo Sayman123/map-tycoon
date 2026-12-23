@@ -289,9 +289,14 @@
   const HOUSE_MS = 30 * 60000;
   const houseKey = (pos) => Math.round(pos[0] * 20000) + ',' + Math.round(pos[1] * 20000);
   /** Beschreibt ein echtes Haus: leer, bewohnt oder unverkäuflich. Gleiches Haus, gleiches Ergebnis. */
-  function describeHouse(fp, pos, now) {
+  const ARTS = ['wohn', 'gewerbe', 'amt', 'klein'];
+  function describeHouse(fp, pos, now, art) {
     const k = houseKey(pos), h = hash('haus' + k), units = clamp(Math.round(fp.area * Math.max(1, Math.round(fp.height / 3.2)) / 140), 1, 40);
     const moved = hash('leer' + k + Math.floor(now / HOUSE_MS + h));      // NPCs ziehen mit der Zeit ein und aus
+    // Kennt die Karte die Art des Hauses, zählt sie: nur Wohnhäuser haben Bewohner, ein Teil der Firmen ist zu verkaufen
+    if (art === 'wohn') return { seed: k, units, art, kind: moved < 0.24 ? 'leer' : 'bewohnt' };
+    if (art === 'gewerbe') return { seed: k, units, art, kind: hash('firma' + k + Math.floor(now / HOUSE_MS / 2 + h)) < 0.62 ? 'gewerbe' : 'gesperrt' };
+    if (art) return { seed: k, units, art, kind: 'gesperrt' };
     return { seed: k, units, kind: h < 0.06 || fp.height > 100 ? 'gesperrt' : fp.area < 45 || moved < 0.16 ? 'leer' : 'bewohnt' };
   }
   function findHouse(w, pos) {
@@ -311,13 +316,14 @@
     if (!fp) fail('Dieses Haus lässt sich nicht kaufen.');
     const old = findHouse(w, pos);
     if (old) return old;
-    const h = Object.assign({ id: id(w, 'h'), pos: [+pos[0].toFixed(6), +pos[1].toFixed(6)], ring: fp.ring, height: fp.height, size: fp.size, left: [] }, describeHouse(fp, pos, w.now));
+    const h = Object.assign({ id: id(w, 'h'), pos: [+pos[0].toFixed(6), +pos[1].toFixed(6)], ring: fp.ring, height: fp.height, size: fp.size, left: [] }, describeHouse(fp, pos, w.now, ARTS.includes(raw.art) ? raw.art : undefined));
+    if (h.art === 'gewerbe' && has(TYPES, raw.firma) && TYPES[raw.firma].sell && !TYPES[raw.firma].mobile) { h.firma = raw.firma; h.label = clean(raw.label, 32); }
     return h;
   }
   const keep = (w, h) => { if (!w.houses[h.id]) w.houses[h.id] = h; w.rev++; };
   function releaseHouse(w, b) {
     const h = w.houses[b.houseId]; if (!h) return;
-    delete h.used; delete h.buyer; delete h.up; h.left = []; h.kind = 'bewohnt'; h.gen = (h.gen || 0) + 1;
+    delete h.used; delete h.buyer; delete h.up; h.left = []; h.kind = h.art === 'gewerbe' ? 'gewerbe' : 'bewohnt'; h.gen = (h.gen || 0) + 1;
   }
   function rentStep(b, p, m) {
     const want = b.homes * clamp(1.5 - 0.5 * b.price, 0.2, 1);
@@ -579,6 +585,7 @@
 
   /** Kaufpreis eines Hauses mit neuem Zweck. Beim Mietshaus zahlt man bewohnte Wohnungen mit. */
   function houseCost(type, h, site) {
+    if (h.art === 'gewerbe') return Math.round(buildCost(type, site, h.size) * (type === h.firma ? 1.6 : 1.35));   // niemand muss rausgekauft werden
     return buildCost(type, site, h.size) + (TYPES[type].rent ? Math.round(residents(h, site).reduce((s, x) => s + x.ask, 0) * 0.8 + h.units * 60 * site.ground) : 0);
   }
 
@@ -664,11 +671,15 @@
         if (h.kind === 'gesperrt') fail('Dieses Gebäude ist unverkäuflich.');
         if (h.used) fail('In diesem Haus ist schon eine Firma.');
         if (h.buyer && h.buyer !== p.id) fail('Hier kauft gerade ' + w.players[h.buyer].name + ' die Bewohner raus.');
+        if (h.art === 'gewerbe' && t.rent) fail('Das ist kein Wohnhaus.');
         const living = residents(h, site).length;
         if (living && !t.rent) fail('Hier wohnen noch ' + living + ' Familien. Kaufe sie zuerst raus.');
         pay(p, cost);
-        const b = addBuilding(w, p.id, a.type, h.pos, site, { size: h.size, house: { ring: h.ring, height: h.height }, base: cost, houseId: h.id }, h);
+        const b = addBuilding(w, p.id, a.type, h.pos, site, { size: h.size, house: { ring: h.ring, height: h.height }, base: h.art === 'gewerbe' ? buildCost(a.type, site, h.size) : cost, houseId: h.id });
         if (t.rent) { b.homes = h.units; b.tenants = living; }
+        if (h.firma === a.type) {         // laufende Firma: Personal bleibt, das Lager ist halb voll
+          if (h.label) b.name = h.label; fillJobs(w, b); for (const g in t.sell) b.stock[g] = Math.floor(capacity(b, g) * 0.5);
+        }
         delete h.buyer; h.used = b.id; keep(w, h);
         return { id: b.id };
       }
@@ -833,7 +844,7 @@
     if (sinceRev !== w.rev) v.world = {
       players: Object.values(w.players).map((q) => ({ id: q.id, name: q.name, color: q.color })),
       buildings: Object.values(w.buildings).map((b) => ({ id: b.id, owner: b.owner, type: b.type, pos: b.pos, level: b.level, name: b.name, city: b.city, country: b.country, sale: b.sale, size: b.size, house: b.house, houseId: b.houseId, units: b.units, worth: value(b) })),
-      houses: Object.values(w.houses).filter((h) => h.used || h.buyer || h.gen).map((h) => ({ id: h.id, pos: h.pos, units: h.units, kind: h.kind, seed: h.seed, gen: h.gen, left: h.left, up: h.up, buyer: h.buyer, used: h.used, size: h.size, ring: h.ring, height: h.height })),
+      houses: Object.values(w.houses).filter((h) => h.used || h.buyer || h.gen).map((h) => ({ id: h.id, pos: h.pos, units: h.units, kind: h.kind, seed: h.seed, gen: h.gen, left: h.left, up: h.up, buyer: h.buyer, used: h.used, art: h.art, firma: h.firma, label: h.label, size: h.size, ring: h.ring, height: h.height })),
     };
     v.rank = Object.values(w.players).map((q) => [q.id, netWorth(w, q.id), owned(w, q.id).length]).sort((a, b) => b[1] - a[1]).slice(0, 50);
     return v;

@@ -1,0 +1,150 @@
+/* 3D-Modelle des Spiels, alle aus einfachen Formen gebaut. Einheit Meter: x = rechts, y = vorne, z = oben. */
+'use strict';
+const Models = (() => {
+  const TAU = Math.PI * 2;
+  // ---------- Modellbaukasten ----------
+  /** T = Firmen- oder Lackfarbe, U = zweite Farbe (Hose), G = Glas */
+  const hex = (c) => (c === 'T' ? [-1, 0, 0] : c === 'U' ? [-2, 0, 0] : c === 'G' ? [-4, 0, 0] : [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255));
+  class Mesh {
+    constructor(pivot) { this.v = []; this.pivot = pivot || 0; this.part = 0; this.tf = null; }
+    tri(a, b, c, n, col) {
+      for (const [p, q] of [[a, n[0]], [b, n[1]], [c, n[2]]]) { const P = this.tf ? this.tf(p) : p, O = this.tf ? this.tf([0, 0, 0]) : [0, 0, 0], N = this.tf ? this.tf(q).map((x, i) => x - O[i]) : q; this.v.push(...P, ...N, ...col, this.part); }
+    }
+    quad(a, b, c, d, n, col) { const m = Array.isArray(n[0]) ? n : [n, n, n, n]; this.tri(a, b, c, [m[0], m[1], m[2]], col); this.tri(a, c, d, [m[0], m[2], m[3]], col); }
+    box(x, y, z, w, d, h, color) {
+      const c = hex(color), X = [x - w / 2, x + w / 2], Y = [y - d / 2, y + d / 2], Z = [z, z + h], p = (i, j, k) => [X[i], Y[j], Z[k]];
+      this.quad(p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1), [0, -1, 0], c); this.quad(p(1, 1, 0), p(0, 1, 0), p(0, 1, 1), p(1, 1, 1), [0, 1, 0], c);
+      this.quad(p(0, 1, 0), p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), [-1, 0, 0], c); this.quad(p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1), [1, 0, 0], c);
+      this.quad(p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1), [0, 0, 1], c); return this;
+    }
+    /** Rundkörper entlang einer Achse. colors: eine Farbe oder abwechselnd mehrere. */
+    cyl(axis, x, y, z, r1, r2, len, colors, n = 16) {
+      const list = [].concat(colors).map(hex), at = (a, r, h) => { const u = Math.cos(a) * r, v = Math.sin(a) * r; return axis === 'x' ? [x + h, y + u, z + v] : axis === 'y' ? [x + u, y + h, z + v] : [x + u, y + v, z + h]; };
+      const o = at(0, 0, 0), dir = (a) => at(a, 1, (r1 - r2) / len).map((q, i) => q - o[i]), up = at(0, 0, 1).map((q, i) => q - o[i]);
+      for (let i = 0; i < n; i++) {
+        const a = i / n * TAU, b = (i + 1) / n * TAU, c = list[i % list.length];
+        this.quad(at(a, r1, 0), at(b, r1, 0), at(b, r2, len), at(a, r2, len), [dir(a), dir(b), dir(b), dir(a)], c);
+        if (r2 > 0.01) this.tri(at(0, 0, len), at(a, r2, len), at(b, r2, len), [up, up, up], c);
+        if (r1 > 0.01) this.tri(at(0, 0, 0), at(a, r1, 0), at(b, r1, 0), [up, up, up].map((q) => q.map((w) => -w)), c);
+      }
+      return this;
+    }
+    ball(x, y, z, r, color, n = 12, flat = 1) {
+      const c = hex(color), p = (i, j) => { const a = i / n * TAU, b = (j / (n / 2) - 0.5) * Math.PI; return [Math.cos(a) * Math.cos(b), Math.sin(a) * Math.cos(b), Math.sin(b)]; }, s = (q) => [x + q[0] * r, y + q[1] * r, z + q[2] * r * flat];
+      for (let i = 0; i < n; i++) for (let j = 0; j < n / 2; j++) { const q = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)]; this.quad(...q.map(s), q, c); }
+      return this;
+    }
+    tilt(px, pz, angle, f) { const s = Math.sin(angle), c = Math.cos(angle), old = this.tf; this.tf = (p) => [px + (p[0] - px) * c - (p[2] - pz) * s, p[1], pz + (p[0] - px) * s + (p[2] - pz) * c]; f(this); this.tf = old; return this; }
+    lean(py, pz, angle, f) { const s = Math.sin(angle), c = Math.cos(angle), old = this.tf; this.tf = (p) => [p[0], py + (p[1] - py) * c - (p[2] - pz) * s, pz + (p[1] - py) * s + (p[2] - pz) * c]; f(this); this.tf = old; return this; }
+    as(part, f) { this.part = part; f(this); this.part = 0; return this; }
+  }
+
+  function iceTruck() {            // fährt Richtung +y, Verkaufsfenster auf der Seite -x
+    const m = new Mesh(), cream = '#fff4e2', pink = '#ff9eb5';
+    m.box(0, 0, 0.42, 1.9, 5.3, 0.28, '#4d4249').box(0, 2.78, 0.5, 2.1, 0.16, 0.3, '#dfe5e8').box(0, -2.7, 0.5, 2.1, 0.14, 0.3, '#dfe5e8');
+    m.box(0, -0.65, 0.7, 2.2, 3.9, 1.9, cream).box(0, -0.65, 0.7, 2.26, 3.96, 0.55, 'T').box(0, -0.65, 1.25, 2.28, 3.98, 0.09, '#ffffff');
+    m.box(0, -0.65, 2.6, 2.4, 4.1, 0.14, pink).box(0, -0.65, 2.74, 2.05, 3.7, 0.12, '#ffffff');
+    for (let i = 0; i < 9; i++) m.ball(-1.2, -2.5 + i * 0.46, 2.6, 0.17, i % 2 ? '#ffffff' : pink, 8).ball(1.2, -2.5 + i * 0.46, 2.6, 0.17, i % 2 ? '#ffffff' : pink, 8);
+    m.box(0, 1.78, 0.7, 2.12, 1.0, 0.95, 'T').box(0, 2.46, 0.7, 2.0, 0.5, 0.72, 'T').cyl('x', -1, 2.46, 1.38, 0.25, 0.25, 2, 'T', 12);
+    m.lean(2.2, 1.6, 0.35, (q) => q.box(0, 2.18, 1.6, 1.9, 0.08, 0.95, '#a9dcec')); m.box(0, 1.55, 1.65, 1.95, 0.7, 0.9, '#a9dcec').box(0, 1.6, 2.52, 2.1, 1.0, 0.12, cream);
+    for (const s of [-1, 1]) {
+      m.ball(s * 0.72, 2.72, 1.05, 0.19, '#fff3b0', 10).box(s * 1.16, 1.95, 1.6, 0.18, 0.1, 0.26, '#4d4249').ball(s * 0.8, -2.62, 0.95, 0.1, '#e23b2e', 8);
+      for (const y of [-1.75, 1.75]) m.cyl('x', s * 0.98 - 0.15, y, 0.43, 0.43, 0.43, 0.3, '#2c2a30', 18).cyl('x', s * 1.0 - (s > 0 ? -0.14 : 0.16), y, 0.43, 0.24, 0.24, 0.04, '#ffffff', 14);
+    }
+    m.box(-1.12, -0.75, 1.4, 0.05, 2.3, 0.95, '#6b4a3e').box(-1.36, -0.75, 1.3, 0.55, 2.5, 0.09, '#ffffff').box(-1.13, 0.75, 1.35, 0.05, 0.5, 0.95, '#2b3a42').box(-1.16, 0.75, 1.95, 0.03, 0.36, 0.06, pink).box(-1.16, 0.75, 1.75, 0.03, 0.36, 0.06, '#ffffff').box(-1.16, 0.75, 1.55, 0.03, 0.36, 0.06, '#8ad0b8');
+    for (let i = 0; i < 3; i++) m.cyl('z', -1.42, -1.5 + i * 0.28, 1.39, 0.05, 0.1, 0.2, '#e0a458', 8).ball(-1.42, -1.5 + i * 0.28, 1.65, 0.11, ['#ff9eb5', '#ffffff', '#8ad0b8'][i], 8);
+    m.box(-0.98, -0.5, 1.4, 0.2, 0.46, 0.5, '#ffffff').ball(-0.98, -0.5, 2.05, 0.19, '#d9a27c', 10).cyl('z', -0.98, -0.5, 2.15, 0.19, 0.21, 0.16, '#ffffff', 10);
+    m.tilt(-1.12, 2.5, 0.38, (q) => { for (let i = 0; i < 8; i++) q.box(-1.7, -1.93 + i * 0.34, 2.46, 1.2, 0.34, 0.05, i % 2 ? '#ffffff' : 'T'); });
+    m.cyl('z', 0, -0.65, 2.86, 0.08, 0.6, 1.35, ['#e0a458', '#d2914a'], 16).cyl('z', 0, -0.65, 4.15, 0.66, 0.66, 0.12, '#c98540', 16);
+    m.ball(0, -0.65, 4.55, 0.66, '#ff9eb5', 16).ball(0.05, -0.62, 5.3, 0.55, '#fff3d6', 16).ball(-0.03, -0.66, 5.92, 0.43, '#8ad0b8', 14).ball(0, -0.65, 6.42, 0.15, '#d93a26', 10);
+    m.cyl('z', -3.4, 1.5, 0, 0.05, 0.05, 2.4, '#ffffff', 8).cyl('z', -3.4, 1.5, 2.1, 1.35, 0.05, 0.6, ['T', '#ffffff'], 12).cyl('z', -3.4, 1.5, 0.72, 0.5, 0.5, 0.06, '#ffffff', 14);
+    for (const [x, y] of [[-3.4, 0.55], [-3.4, 2.45], [-4.3, 1.5]]) m.cyl('z', x, y, 0, 0.2, 0.2, 0.45, pink, 10);
+    return m;
+  }
+  /** Körper aus Querschnitten entlang der Fahrtrichtung: [y, halbe Breite, unten, oben, Rundung]. */
+  function loft(m, secs, color, cx) {
+    const c = hex(color), X = cx || 0, ring = secs.map(([y, w, a, b, r]) => { const h = b - a; return [[-w * 0.94, a], [-w, a + h * 0.3], [-w * 0.985, b - r], [-w + r * 1.1, b - r * 0.18], [-w * 0.45, b], [w * 0.45, b], [w - r * 1.1, b - r * 0.18], [w * 0.985, b - r], [w, a + h * 0.3], [w * 0.94, a]].map(([x, z]) => [X + x, y, z]); });
+    const K = ring[0].length, sub = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]], cr = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], nn = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
+    const face = (i, k) => nn(cr(sub(ring[i][(k + 1) % K], ring[i][k]), sub(ring[i + 1][k], ring[i][k])));
+    const F = []; for (let i = 0; i < ring.length - 1; i++) { F.push([]); for (let k = 0; k < K; k++) F[i].push(face(i, k)); }
+    const N = (i, k) => { const s = [0, 0, 0]; for (const a of [i - 1, i]) if (F[a]) for (const q of [k, (k + K - 1) % K]) { const f = F[a][q]; s[0] += f[0]; s[1] += f[1]; s[2] += f[2]; } return nn(s); };
+    for (let i = 0; i < ring.length - 1; i++) for (let k = 0; k < K - 1; k++) { const e = k + 1; m.quad(ring[i][k], ring[i][e], ring[i + 1][e], ring[i + 1][k], [N(i, k), N(i, e), N(i + 1, e), N(i + 1, k)], c); }
+    for (const [i, d] of [[0, -1], [ring.length - 1, 1]]) for (let k = 1; k < K - 1; k++) m.tri(ring[i][0], ring[i][k], ring[i][k + 1], [[0, d, 0], [0, d, 0], [0, d, 0]], c);
+    return m;
+  }
+  const shadow = (m, w, d, a) => { const n = 12, c = [-3, a, 0], z = [-3, 0, 0], p = (i, r) => { const t = i / n * TAU, e = 0.55; return [Math.sign(Math.cos(t)) * Math.abs(Math.cos(t)) ** e * w * r, Math.sign(Math.sin(t)) * Math.abs(Math.sin(t)) ** e * d * r, 0.03]; }; for (let i = 0; i < n; i++) { const N = [0, 0, 1], q = (v, col) => m.v.push(...v, ...N, ...col, 0); q([0, 0, 0.03], c); q(p(i, 0.75), c); q(p(i + 1, 0.75), c); q(p(i, 0.75), c); q(p(i, 1.12), z); q(p(i + 1, 1.12), z); q(p(i, 0.75), c); q(p(i + 1, 1.12), z); q(p(i + 1, 0.75), c); } return m; };
+
+  /** Mensch, 1,75 m groß. Teile: 1/2 Oberschenkel, 6/7 Unterschenkel, 4/5 Arme. low = weniger Dreiecke für die Ferne. */
+  function person(o, low) {
+    const m = new Mesh(), n = low ? 5 : 10, e = low ? 6 : 12, { skin, hair } = o, shoe = o.shoe || '#2b2b30', leg = o.skirt ? skin : 'U', b = o.kid ? 0.72 : 1;
+    if (b !== 1) m.tf = (p) => p.map((x) => x * b);
+    for (const [s, up, down] of [[-1, 1, 6], [1, 2, 7]]) {
+      m.as(up, (q) => q.cyl('z', s * 0.095, 0, 0.45, 0.068, 0.095, 0.45, leg, n));
+      m.as(down, (q) => { q.cyl('z', s * 0.095, 0, 0.07, 0.05, 0.068, 0.39, leg, n); if (low) q.box(s * 0.095, 0.05, 0, 0.1, 0.26, 0.09, shoe); else q.ball(s * 0.095, 0.075, 0.055, 0.068, shoe, 8, 0.8).ball(s * 0.095, -0.02, 0.06, 0.066, shoe, 8, 0.9).box(s * 0.095, 0.03, 0, 0.11, 0.24, 0.03, '#e9e6df'); });
+      m.as(s < 0 ? 5 : 4, (q) => { q.ball(s * 0.215, 0, 1.4, 0.072, 'T', low ? 4 : 8); q.cyl('z', s * 0.235, 0, 1.12, 0.047, 0.06, 0.29, 'T', n); q.lean(0, 1.13, -0.5, (r) => r.cyl('z', s * 0.24, 0, 0.88, 0.036, 0.047, 0.25, o.sleeve ? 'T' : skin, n).ball(s * 0.24, 0, 0.85, 0.046, skin, low ? 4 : 8)); });
+    }
+    const f = o.female, body = (z, w, d) => [z, w, d], rows = f ? [body(0.84, 0.165, 0.115), body(0.94, 0.175, 0.12), body(1.08, 0.135, 0.095), body(1.25, 0.17, 0.12), body(1.38, 0.185, 0.1), body(1.47, 0.09, 0.07)] : [body(0.84, 0.155, 0.11), body(0.95, 0.16, 0.115), body(1.1, 0.165, 0.11), body(1.28, 0.2, 0.125), body(1.4, 0.205, 0.105), body(1.49, 0.09, 0.07)];
+    const tube = (list, col) => { const c = hex(col); for (let i = 0; i < list.length - 1; i++) for (let k = 0; k < e; k++) { const p = (r, j) => { const a = j / e * TAU; return [Math.cos(a) * r[1], Math.sin(a) * r[2], r[0]]; }, N = (j) => { const a = j / e * TAU; return [Math.cos(a), Math.sin(a), (list[i][1] - list[i + 1][1]) / (list[i + 1][0] - list[i][0]) * 0.8]; }; m.quad(p(list[i], k), p(list[i], k + 1), p(list[i + 1], k + 1), p(list[i + 1], k), [N(k), N(k + 1), N(k + 1), N(k)], c); } };
+    if (o.skirt) tube([[0.52, 0.27, 0.22], [0.98, 0.16, 0.12]], 'U'); else tube([rows[0], [0.96, rows[1][1] + 0.004, rows[1][2] + 0.004]], 'U'); tube([[0.93, rows[1][1] + 0.012, rows[1][2] + 0.012], ...rows.slice(2)], 'T');
+    m.cyl('z', 0, 0, 1.45, 0.052, 0.05, 0.1, skin, n).ball(0, 0.012, 1.63, 0.105, skin, low ? 6 : 12, 1.2);
+    if (o.cap) { m.ball(0, 0, 1.68, 0.113, o.cap, low ? 6 : 10, 0.85).box(0, 0.13, 1.69, 0.15, 0.13, 0.018, o.cap); } else { m.ball(0, -0.022, 1.672, 0.113, hair, low ? 6 : 12, 1.0); if (o.long) { m.ball(0, -0.065, 1.53, 0.1, hair, low ? 4 : 10, 1.5); } else if (o.bun) m.ball(0, -0.1, 1.76, 0.055, hair, 6); }
+    if (!low) { m.ball(0, 0.118, 1.62, 0.018, skin, 6); for (const s of [-1, 1]) m.ball(s * 0.038, 0.1, 1.645, 0.0115, '#26231f', 4); }
+    if (o.pack) m.box(0, -0.17, 1.02, 0.27, 0.15, 0.4, o.pack).box(0, -0.255, 1.06, 0.2, 0.04, 0.2, '#2f3742'); if (o.bag) m.box(0.3, 0.02, 0.55, 0.07, 0.25, 0.26, o.bag).box(0.3, 0.02, 0.8, 0.015, 0.14, 0.14, o.bag);
+    m.tf = null; return m;
+  }
+  const PEOPLE = [
+    { skin: '#e8b793', hair: '#3a2a22', sleeve: 1 }, { skin: '#8d5a3c', hair: '#1d1b20', female: 1, long: 1, bag: '#b5493b' }, { skin: '#f3cdb0', hair: '#c98540', female: 1, long: 1, skirt: 1 }, { skin: '#c98f68', hair: '#26211f', pack: '#3f6f8f' },
+    { skin: '#f0c6a4', hair: '#7b5a3a', cap: '#2f4d6b' }, { skin: '#6b432d', hair: '#17151a', sleeve: 1, shoe: '#f1efe9' }, { skin: '#e9bd9a', hair: '#8f8f94', female: 1, bun: 1, sleeve: 1, bag: '#5b6b52' }, { skin: '#dda57c', hair: '#33251e', kid: 1, pack: '#e0a13a' },
+  ];
+
+  /** Autos in echter Größe (Meter), fahren Richtung +y. */
+  function car(kind, low) {
+    const m = new Mesh(), dark = '#23262b', V = { limousine: 0, kompakt: 1, suv: 2, transporter: 3, taxi: 0 }[kind], paint = kind === 'taxi' ? '#f0dfa6' : 'T';
+    const L = [2.24, 2.0, 2.2, 2.42][V], up = [0, 0, 0.13, 0.1][V], W = [0.9, 0.87, 0.94, 0.97][V], glass = 'G';
+    const belt = [0.92, 0.94, 1.08, 1.12][V], hood = [0.86, 0.88, 1.06, 1.12][V], top = [1.44, 1.48, 1.7, 2.18][V];
+    if (V === 3) loft(m, [[-L, W * 0.93, 0.34, top - 0.1, 0.06], [-L + 0.1, W, 0.28, top, 0.12], [0.62, W, 0.26, top, 0.14], [1.02, W, 0.26, top - 0.2, 0.16], [1.62, W, 0.26, 1.24, 0.12], [2.2, W * 0.95, 0.3, 1.04, 0.14], [L, W * 0.84, 0.4, 0.82, 0.1]], paint);
+    else loft(m, [[-L, W * 0.84, 0.44 + up, belt - 0.14, 0.07], [-L + 0.12, W * 0.95, 0.3 + up, belt + 0.02, 0.1], [-L * 0.6, W, 0.24 + up, belt + 0.03, 0.1], [0, W, 0.23 + up, belt, 0.08], [L * 0.45, W, 0.24 + up, hood + 0.03, 0.1], [L * 0.8, W * 0.96, 0.27 + up, hood - 0.06, 0.14], [L - 0.06, W * 0.85, 0.34 + up, hood - 0.18, 0.12], [L, W * 0.74, 0.42 + up, hood - 0.28, 0.08]], paint);
+    const r0 = [-1.72, -1.93, -2.08][V], r1 = [-1.02, -1.55, -1.75][V], f0 = [0.42, 0.42, 0.45][V], f1 = [1.16, 1.12, 1.14][V], g = W - 0.1;
+    if (V < 3) {                   // Glaskuppel, Dach und Säulen
+      loft(m, [[r0, g * 0.93, belt - 0.05, belt + 0.02, 0.02], [r1, g * 0.86, belt - 0.05, top - 0.05, 0.13], [-0.3, g * 0.87, belt - 0.05, top - 0.01, 0.13], [f0 - 0.1, g * 0.86, belt - 0.05, top - 0.05, 0.13], [f1, g * 0.95, belt - 0.08, belt - 0.01, 0.02]], glass);
+      loft(m, [[r1 - 0.06, g * 0.7, top - 0.1, top - 0.05, 0.02], [r1 + 0.15, g * 0.78, top - 0.1, top, 0.03], [-0.3, g * 0.79, top - 0.08, top + 0.03, 0.03], [f0 - 0.2, g * 0.76, top - 0.1, top, 0.03], [f0 + 0.02, g * 0.7, top - 0.13, top - 0.06, 0.02]], paint);
+      if (!low) for (const s of [-1, 1]) { m.box(s * (g * 0.9), -0.32, belt - 0.02, 0.05, 0.09, top - belt - 0.1, paint); if (V) m.box(s * g * 0.89, r1 + 0.12, belt - 0.02, 0.06, 0.2, top - belt - 0.12, paint); }
+    } else { for (const s of [-1, 1]) m.box(s * W * 0.985, 0.62, 1.2, 0.05, 0.75, 0.62, glass); m.lean(1.3, 1.6, 0.55, (q) => q.box(0, 1.345, 1.24, W * 1.72, 0.04, 0.86, glass)); if (!low) m.box(0, -L - 0.005, 1.2, W * 1.4, 0.03, 0.55, glass).box(0, -L - 0.01, 0.5, 0.03, 0.03, 1.5, dark); }
+    const wy = [1.36, 1.24, 1.36, 1.5][V], wr = [0.33, 0.32, 0.38, 0.35][V], n = low ? 7 : 16;
+    for (const s of [-1, 1]) for (const y of [-wy, wy]) { m.cyl('x', s > 0 ? W - 0.3 : -W - 0.012, y, wr + 0.01, wr + 0.065, wr + 0.065, 0.312, dark, n).cyl('x', s > 0 ? W - 0.2 : -W - 0.03, y, wr, wr, wr, 0.23, '#17181b', n); if (!low) { m.cyl('x', s > 0 ? W + 0.028 : -W - 0.036, y, wr, wr * 0.66, wr * 0.66, 0.008, '#c9ced3', 12).cyl('x', s > 0 ? W + 0.034 : -W - 0.042, y, wr, wr * 0.2, wr * 0.2, 0.008, '#6f767d', 8); } }
+    const lz = V === 3 ? 0.8 : hood - 0.26; for (const s of [-1, 1]) { m.box(s * W * 0.62, L - 0.035, lz, 0.36, 0.09, 0.13, '#fdf8e0').box(s * W * 0.7, -L + 0.03, belt - 0.2, 0.3, 0.09, 0.14, '#d3271f'); if (!low) m.box(s * (W + 0.1), f1 - 0.28, belt - 0.02, 0.17, 0.1, 0.13, paint); }
+    if (!low) { m.box(0, L - 0.01, lz - 0.14, W * 0.8, 0.05, 0.12, dark).box(0, L + 0.005, lz - 0.24, 0.46, 0.03, 0.1, '#f4f4f0').box(0, -L - 0.005, belt - 0.34, 0.46, 0.03, 0.1, '#f4f4f0').box(0, 0, 0.2 + up * 0.8, W * 1.9, wy * 1.45, 0.09, dark); }
+    if (kind === 'taxi') m.box(0, -0.25, top + 0.02, 0.5, 0.16, 0.14, '#ffd23c');
+    return m;
+  }
+  const CARS = ['limousine', 'kompakt', 'suv', 'transporter', 'taxi'];
+
+  function panel() {               // schaut nach Süden
+    const m = new Mesh();
+    for (const x of [-2.8, 2.8]) m.box(x, 1.0, 0, 0.14, 0.14, 2.1, '#8c9aa3').box(x, -1.0, 0, 0.14, 0.14, 0.9, '#8c9aa3');
+    return m.lean(0, 1.5, 0.52, (q) => { q.box(0, 0, 1.45, 8, 3.4, 0.1, '#dfe7ec'); for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) q.box(-3.27 + i * 1.31, -0.82 + j * 1.64, 1.55, 1.22, 1.55, 0.04, (i + j) % 2 ? '#1c4a86' : '#24569a'); });
+  }
+  function turbine() {
+    const H = 62, m = new Mesh(H);
+    m.cyl('z', 0, 0, 0, 3.4, 3.4, 0.8, '#cfd6d9', 16).cyl('z', 0, 0, 0.8, 1.9, 1.05, H - 1.5, '#f6f8f9', 16).box(0, 1.4, H - 1.4, 2.4, 6, 2.8, '#ffffff').box(0, 4.0, H - 1.4, 2.44, 0.9, 2.84, 'T');
+    return m.as(3, (q) => { q.ball(0, -1.9, H, 1.5, '#ffffff', 12); const old = q.tf; for (let k = 0; k < 3; k++) { const a = k * TAU / 3, s = Math.sin(a), c = Math.cos(a); q.tf = (p) => [p[0] * c - (p[2] - H) * s, p[1], H + p[0] * s + (p[2] - H) * c]; q.box(0.2, -2.1, H + 1, 2.2, 0.35, 12, '#ffffff').box(0.05, -2.1, H + 13, 1.7, 0.28, 10, '#ffffff').box(-0.05, -2.1, H + 23, 1.1, 0.2, 6, '#f7faf9').box(-0.05, -2.1, H + 29, 1.0, 0.22, 2.4, '#d93a26'); } q.tf = old; });
+  }
+  function storage() {
+    const m = new Mesh(); m.box(0, 0, 0, 26, 17, 0.25, '#cfd3cd');
+    for (let i = 0; i < 3; i++) { const x = -3 + i * 6; m.box(x, -2, 0.25, 4.6, 10, 3.2, '#f7f9f8').box(x, -2, 2.6, 4.66, 10.06, 0.45, 'T').box(x, -7.05, 0.9, 1.6, 0.1, 1.2, '#2f8f5b'); for (let k = 0; k < 4; k++) m.box(x, -5.4 + k * 2.3, 3.45, 2.6, 1.4, 0.4, '#9aa7af'); }
+    m.box(-9.6, -1, 0.25, 5.2, 7, 4, '#fff4e2').box(-9.6, -1, 4.25, 5.8, 7.6, 0.5, 'T').box(-9.6, -4.55, 0.25, 1.4, 0.1, 2.4, '#2b3a42').box(-9.6, 0, 5.2, 0.9, 0.3, 1.1, '#ffc93c');
+    m.lean(0, 0, 0, (q) => q.box(-9.3, -1, 4.75, 0.8, 0.4, 1.4, '#ffc93c').box(-9.8, -1, 5.7, 0.8, 0.4, 1.4, '#ffc93c').box(-9.55, -1, 5.6, 1.4, 0.4, 0.45, '#ffc93c'));
+    for (const y of [-8.3, 8.3]) for (let i = 0; i < 14; i++) m.box(-12.7 + i * 1.95, y, 0.25, 0.1, 0.1, 1.5, '#7f8c94'); m.box(0, 8.3, 1.5, 25.5, 0.06, 0.08, '#7f8c94').box(-7.5, -8.3, 1.5, 10, 0.06, 0.08, '#7f8c94').box(7.5, -8.3, 1.5, 10, 0.06, 0.08, '#7f8c94');
+    return m;
+  }
+  function well() { const m = new Mesh(); m.cyl('z', 0, 0, 0, 2.1, 2.1, 1.3, ['#a9a79d', '#bdbab0'], 16).cyl('z', 0, 0, 1.31, 1.6, 1.6, 0.02, '#3fa7d0', 16); for (const x of [-1.8, 1.8]) m.box(x, 0, 0, 0.3, 0.3, 4, '#7a5335'); m.cyl('x', -1.8, 0, 3.2, 0.2, 0.2, 3.6, '#9a6b43', 10).cyl('z', 0, 0, 2.0, 0.35, 0.42, 0.6, '#5d6b74', 10).box(0, 0, 2.6, 0.06, 0.06, 0.6, '#eeeeee'); return m.lean(0, 4.9, 0.7, (q) => q.box(0, 1.1, 4.8, 5, 2.5, 0.16, 'T')).lean(0, 4.9, -0.7, (q) => q.box(0, -1.1, 4.8, 5, 2.5, 0.16, 'T')); }
+  function front() {               // Ladenfront, schaut nach +y
+    const m = new Mesh(); m.box(0, 0.08, 0, 5.4, 0.16, 3, '#fff8ec').box(-1.1, 0.18, 0.7, 2.6, 0.08, 1.8, '#a9dcec').box(1.5, 0.18, 0, 1.2, 0.08, 2.4, '#7a4a3a').box(0, 0.25, 3.1, 5.8, 0.3, 0.9, 'T').box(0, 0.42, 3.4, 3.6, 0.05, 0.3, '#ffffff');
+    m.lean(0.2, 3, -0.42, (q) => { for (let i = 0; i < 10; i++) q.box(-2.61 + i * 0.58, 1.0, 2.95, 0.58, 1.7, 0.06, i % 2 ? '#ffffff' : 'T'); });
+    for (const x of [-2.2, -1.2]) m.box(x, 0.8, 0, 0.8, 0.6, 0.55, '#c58d4c').ball(x - 0.18, 0.8, 0.62, 0.17, '#e23b2e', 7).ball(x + 0.18, 0.8, 0.62, 0.17, '#8cc26a', 7);
+    return m;
+  }
+
+
+  return { hex, shadow, Mesh, iceTruck, person, PEOPLE, car, CARS, panel, turbine, storage, well, front };
+})();

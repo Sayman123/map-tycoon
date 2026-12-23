@@ -131,7 +131,7 @@
   };
   const near = (a, b) => E.distKm(a, b) < 0.004;
   /** Was über ein Haus bekannt ist: gespeicherter Stand oder die Beschreibung aus den Spielregeln. */
-  const houseState = (h) => (world.houses || []).find((x) => Math.abs(x.pos[1] - h.pos[1]) < 0.0001 && near(x.pos, h.pos)) || E.describeHouse(h, h.pos, S.now);
+  const houseState = (h) => (world.houses || []).find((x) => Math.abs(x.pos[1] - h.pos[1]) < 0.0001 && near(x.pos, h.pos)) || Object.assign(E.describeHouse(h, h.pos, S.now, h.art), { firma: h.firma, label: h.label });
   const hubList = () => { const l = mine().filter((b) => b.type === 'stromspeicher'); return l.length ? '<h3>An deinen Speichern aufstellen</h3>' + l.map((b) => firmCard(b, (b.units || []).length + ' Anlagen', 'Antippen, um Panels und Windräder aufzustellen')).join('') : ''; };
   const head = (t, ic, color) => '<div class="head">' + (ic ? badge(ic, color) : '') + '<h2>' + esc(t) + '</h2><button type="button" class="x" data-do="close" aria-label="Schließen">' + icon('x') + '</button></div>';
   function open(view, more) { stopPlacing(); ui = Object.assign({ view }, more); render(); }
@@ -157,11 +157,14 @@
         (tab === 'Strom' ? hubList() : '');
     },
     house() {
-      const h = ui.house, k = houseState(h), site = E.siteInfo(h.pos), list = E.residents(k, site), sum = list.reduce((s, x) => s + x.ask, 0), size = '<p class="sub">' + esc(site.city || site.countryName) + ', etwa ' + nf(h.height) + ' m hoch, ' + k.units + (k.units === 1 ? ' Wohnung' : ' Wohnungen') + '. Größe bringt <b>×' + nf(h.size, 2) + '</b> Leistung.</p>';
+      const h = ui.house, k = houseState(h), site = E.siteInfo(h.pos), list = E.residents(k, site), sum = list.reduce((s, x) => s + x.ask, 0), size = '<p class="sub">' + esc(site.city || site.countryName) + ', etwa ' + nf(h.height) + ' m hoch' + (k.art && k.art !== 'wohn' ? '' : ', ' + k.units + (k.units === 1 ? ' Wohnung' : ' Wohnungen')) + '. Größe bringt <b>×' + nf(h.size, 2) + '</b> Leistung.</p>';
       if (k.used) { const b = byId.get(k.used); return head('Haus', 'house', '#52697a') + size + (b ? firmCard(b, 'Ansehen', 'Hier ist schon eine Firma') : ''); }
+      if (k.kind === 'gesperrt' && k.art === 'gewerbe') return head(k.label || 'Geschäftsgebäude', 'building-2', '#52697a') + size + '<p style="margin-top:10px">Hier arbeitet eine Firma, die gerade nicht verkauft. Schau später noch einmal vorbei oder nimm ein blaues Gebäude.</p>';
       if (k.kind === 'gesperrt') return head('Unverkäuflich', 'building-2', '#52697a') + size + '<p style="margin-top:10px">Dieses Gebäude gehört der Stadt oder ist zu bekannt. Das bekommst du nicht. Such dir ein anderes.</p>';
       if (k.buyer && k.buyer !== S.me.id) return head('Wird gerade verkauft', 'house', player(k.buyer).color) + size + '<p style="margin-top:10px">' + esc(player(k.buyer).name) + ' kauft hier die Bewohner raus.</p>';
       const rent = Object.assign({}, k, { size: h.size }), rc = E.houseCost('mietshaus', rent, site), shops = Object.entries(TYPES).filter(([, t]) => t.sell && !t.mobile).sort(([a], [b]) => (b === ui.want) - (a === ui.want));
+      if (k.kind === 'gewerbe') return head(k.label || 'Geschäftsgebäude', k.firma ? TYPES[k.firma].icon : 'building-2', GameMap.KIND.gewerbe) + size + '<p class="sub">Hier wohnt niemand, du kannst sofort kaufen.</p>' +
+        (k.firma ? '<h3>Laufende Firma übernehmen</h3>' + card(k.firma, TYPES[k.firma], E.houseCost(k.firma, rent, site), 'houseType', 'Personal und Ware sind schon da.') : '') + '<h3>' + (k.firma ? 'Oder etwas anderes eröffnen' : 'Laden eröffnen') + '</h3>' + shops.filter(([t]) => t !== k.firma).map(([t, T]) => card(t, T, E.houseCost(t, rent, site), 'houseType')).join('');
       return head(list.length ? 'Bewohntes Haus' : 'Leeres Haus', 'house', S.me.color) + size +
         (list.length ? '<h3>Hier wohnen ' + (list.length === 1 ? 'noch eine Familie' : list.length + ' Familien') + '</h3><p class="sub">Für einen Laden müssen alle ausziehen. Handeln kostet 30 % weniger, klappt aber nicht immer, und wer ablehnt, wird teurer.</p><button type="button" class="go" style="margin:10px 0" data-do="outAll"' + (S.me.cash < sum ? ' disabled' : '') + '>Alle rauskaufen, ' + eur(sum) + '</button>' +
           list.slice(0, 12).map((x) => '<div class="family">' + icon('users') + '<b>' + esc(x.name) + '</b><button type="button" data-do="out" data-i="' + x.i + '"' + (S.me.cash < x.ask ? ' disabled' : '') + '>' + eur(x.ask) + '</button><button type="button" data-do="haggle" data-i="' + x.i + '"' + (S.me.cash < x.ask * 0.7 ? ' disabled' : '') + '>Handeln</button></div>').join('') + (list.length > 12 ? '<p class="sub">und ' + (list.length - 12) + ' weitere</p>' : '') :
@@ -209,7 +212,7 @@
     more() {
       return head('Mehr') + (game.solo ? '<h3>Allein spielen</h3><p>Dein Spielstand liegt in diesem Browser. Wenn du wiederkommst, werden bis zu 8 Stunden nachgerechnet.</p>' + (ui.sure ? '<div class="box"><p>Wirklich alles löschen? Das lässt sich nicht rückgängig machen.</p><div class="line"><button type="button" class="go" data-do="reset">Löschen</button><button type="button" data-do="unsure">Behalten</button></div></div>' : '<div class="wrap"><button type="button" data-do="sure">Neu anfangen</button></div>') :
         '<h3>Dein Spielcode</h3><p>Mit diesem Code spielst du auf einem anderen Gerät weiter. Gib ihn niemandem, er ist dein Passwort.</p><div class="line"><input id="myCode" readonly value="' + esc(game.code) + '" aria-label="Spielcode"><button type="button" data-do="copy">Kopieren</button></div><h3>Freunde einladen</h3><p>' + (invite.length ? 'Sie geben diese Adresse in der App unter „Einer Welt beitreten“ ein oder öffnen sie im Browser: <b style="user-select:all">' + invite.map(esc).join('</b> oder <b style="user-select:all">') + '</b>. Das geht im gleichen WLAN, solange Map-Tycoon bei dir offen ist.' : 'Schick ihnen die Adresse dieser Welt.') + '</p><div class="wrap"><button type="button" data-do="logout">Abmelden</button></div>') +
-        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Karte</h3><button type="button" data-do="terrain" aria-pressed="' + !!ui.terrain + '">' + icon('mountain') + ' Berge in 3D ' + (terrainOn ? 'aus' : 'ein') + 'schalten</button> <button type="button" data-do="life">' + icon('users') + ' Leute auf den Straßen ' + (Life.on ? 'aus' : 'ein') + 'schalten</button><p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>';
+        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Karte</h3><button type="button" data-do="terrain" aria-pressed="' + !!ui.terrain + '">' + icon('mountain') + ' Berge in 3D ' + (terrainOn ? 'aus' : 'ein') + 'schalten</button> <button type="button" data-do="life">' + icon('users') + ' Verkehr und Leute ' + (Life.on ? 'aus' : 'ein') + 'schalten</button> <button type="button" data-do="kinds">' + icon('house') + ' Hausfarben ' + (GameMap.kindsOn ? 'aus' : 'ein') + 'schalten</button><p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>';
     },
   };
   let terrainOn = false, invite = [];
@@ -327,11 +330,17 @@
     paint($('placer'), h, 'p' + p.mode);
   }
 
+  /** Erklärt die Hausfarben, sobald man nah genug für einzelne Häuser ist. */
+  function legend() {
+    const K = GameMap.KIND; $('legend').hidden = !S || !GameMap.kindsOn || GameMap.map.getZoom() < 14.3;
+    if (S) $('legend').innerHTML = [[K.bewohnt, 'Bewohnt'], [K.leer, 'Leer, zu kaufen'], [K.gewerbe, 'Firma, zu kaufen'], [K.gesperrt, 'Nicht zu kaufen'], [S.me.color, 'Deins']].map(([c, t]) => '<span><i style="background:' + esc(c) + '"></i>' + t + '</span>').join('');
+  }
+
   // ---------- Klicks ----------
   const DO = {
     open: (d) => (ui.view === d.v ? close() || render() : open(d.v)), close: () => { close(); render(); }, stop: () => { stopPlacing(); render(); if (S.me.starter) startPlacing('eiswagen', 'start'); },
     pick: (d) => startPlacing(d.t, 'build'), starter: (d) => { placing.type = d.t; render(); },
-    async houseType(d) { const h = ui.house, r = await act('build', { type: d.t, pos: h.pos, house: h.house }); if (!r.ok) return; GameMap.ghost(null); open('firm', { id: r.id }); GameMap.fly(h.pos, 18, 58, Life.facing(h)); toast(TYPES[d.t].staff ? 'Das Haus gehört dir. Stell jetzt Personal ein.' : 'Das Haus gehört dir.', 'ziel'); },
+    async houseType(d) { const h = ui.house, r = await act('build', { type: d.t, pos: h.pos, house: h.house }); if (!r.ok) return; GameMap.ghost(null); open('firm', { id: r.id }); GameMap.fly(h.pos, 18, 58, Life.facing(h)); const own = byId.get(r.id); toast(TYPES[d.t].staff && !(own && own.my && (own.my.staff || []).length) ? 'Das Haus gehört dir. Stell jetzt Personal ein.' : 'Das Haus gehört dir.', 'ziel'); },
     tab: (d) => { ui.tab = d.v; render(); },
     async outAll() { const h = ui.house, r = await act('buyOut', { pos: h.pos, house: h.house, i: 'all' }); if (r.ok) { Life.leave(h, r.gone); toast(r.gone + (r.gone === 1 ? ' Familie zieht' : ' Familien ziehen') + ' aus.', 'geld'); } },
     async out(d) { const h = ui.house, r = await act('buyOut', { pos: h.pos, house: h.house, i: +d.i }); if (r.ok) Life.leave(h, 1); },
@@ -340,6 +349,7 @@
     hire: (d) => act('hire', { id: ui.id, who: d.w }, 'Eingestellt.'), fire: (d) => act('fire', { id: ui.id, who: d.w }),
     units: (d) => { const b = byId.get(ui.id); startPlacing('stromspeicher', 'unit', b.id); Object.assign(placing, { k: d.k, row: 1 }); GameMap.range(b.pos, E.HUB_KM); GameMap.fly(b.pos, d.k === 'wind' ? 15.2 : 16.6, 45); render(); },
     unitRow: (d) => { placing.row = +d.r; render(); }, undoUnit: () => act('undoUnit', { id: placing ? placing.id : ui.id }), unitsDone: () => { const i = placing.id; open('firm', { id: i }); },
+    kinds: () => { GameMap.kinds(!GameMap.kindsOn); legend(); render(); },
     life: () => { Life.on = !Life.on; render(); },
     goto: (d) => { const b = byId.get(d.id); open('firm', { id: d.id }); GameMap.fly(b.pos, b.house ? 17.8 : 17.4, 55, b.house && Life.facing({ pos: b.pos, ring: b.house.ring }) || undefined); },
     async confirm() {
@@ -416,7 +426,7 @@
     $('codeBox').hidden = !server;
     $('hint').textContent = server ? 'Mehrspieler-Welt: Alle hier spielen auf derselben Karte.' : desktop ? '' : 'Du spielst allein in diesem Browser. Für Mehrspieler die Datei „Mehrspieler starten“ öffnen.';
     await GameMap.init({ onPick, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
-    booted = true; GameMap.idle(true);
+    booted = true; GameMap.idle(true); GameMap.map.on('zoomend', legend);
     const play = async () => { if (await game.resume()) return; $('where').hidden = true; $('newFirm').hidden = false; $('name').focus({ preventScroll: true }); };
     if (!desktop || server) { if (desktop) { $('toMenu').hidden = false; $('toMenu').onclick = () => desktop.menu(); } return play(); }
     // Desktop-App: erst das Startmenü

@@ -121,3 +121,12 @@ test('Spielstand aus Version 0.2 wird übernommen', () => {
   const hub = l.find((b) => b.type === 'stromspeicher'); assert.ok(hub.units.length >= 3); assert.ok(l.find((b) => b.type === 'sneakerfabrik').staff.length); E.tick(w, w.now + 600000);
   assert.ok(E.view(w, O.pid, 0).mine.length === l.length);
 });
+
+test('Laufende Firma übernehmen, Büros ohne Bewohner kaufen, Rathaus bleibt unverkäuflich', () => {
+  const w = fresh(), p = player(w, 'Anna'); w.players[p].starter = false; w.players[p].cash = 1e5;
+  const find = (kind, art, more) => { for (let i = 1; i < 400; i++) { const pos = [BERLIN[0] + i * 0.0007, BERLIN[1] + 0.002], house = Object.assign(box(...pos), { art }, more); if (E.describeHouse(E.footprint(house, pos), pos, w.now, art).kind === kind) return { pos, house }; } };
+  const shop = find('gewerbe', 'gewerbe', { firma: 'supermarkt', label: 'Markt am <b>Eck</b>' }), { id } = ok(E.command(w, p, 'build', { type: 'supermarkt', ...shop })), b = w.buildings[id];
+  assert.ok(b.staff.length >= 6); assert.ok(b.stock.lebensmittel > 0); assert.match(b.name, /Markt am/); run(w, 5); assert.ok(b.rev > 0);
+  no(E.command(w, p, 'build', { type: 'kiosk', ...find('gesperrt', 'amt') }), /unverkäuflich/); no(E.command(w, p, 'build', { type: 'mietshaus', ...find('gewerbe', 'gewerbe') }), /kein Wohnhaus|schon eine Firma/);
+  no(E.command(w, p, 'build', { type: 'kiosk', ...find('bewohnt', 'wohn') }), /wohnen noch/); ok(E.command(w, p, 'build', { type: 'kiosk', ...find('leer', 'wohn', { firma: 'constructor' }) }));
+});
