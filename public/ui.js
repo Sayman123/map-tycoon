@@ -41,7 +41,7 @@
     const save = () => { if (w && pid) return disk.set(JSON.stringify({ w, pid })).catch(() => { if (!warned) { warned = true; toast('Dein Browser kann den Spielstand nicht speichern.', 'fehler'); } }); };
     let rev = 0;
     const show = () => { onView(E.view(w, pid, rev)); rev = w.rev; };
-    const loop = () => { if (!w) return; const gap = Date.now() - w.now; if (gap > 90000) E.away(w, gap); E.tick(w, Date.now()); w.events.splice(0).forEach((e) => { if (e.to === pid) toast(e.text, e.kind); }); show(); };
+    const loop = () => { if (!w) return; const gap = Date.now() - w.now; if (gap > 90000) E.away(w, gap); E.tick(w, Date.now()); w.events.splice(0).forEach((e) => { if (e.to === pid && !Handy.quiet(e.kind)) toast(e.text, e.kind); }); show(); };
     const run = () => { const before = w.players[pid].cash, away = Date.now() - w.now; loop(); if (away > 120000) toast('Während du weg warst: ' + signed(w.players[pid].cash - before), 'geld'); setInterval(loop, 1000); setInterval(save, 5000); addEventListener('pagehide', save); document.addEventListener('visibilitychange', save); };
     return {
       solo: true,
@@ -59,7 +59,7 @@
     const listen = () => new Promise((done) => {
       const es = new EventSource('api/live?code=' + encodeURIComponent(code));
       es.onmessage = (m) => { if (lost) { lost = false; toast('Wieder verbunden.'); } onView(JSON.parse(m.data)); done(true); };
-      es.addEventListener('note', (m) => { const e = JSON.parse(m.data); toast(e.text, e.kind); });
+      es.addEventListener('note', (m) => { const e = JSON.parse(m.data); if (!Handy.quiet(e.kind)) toast(e.text, e.kind); });
       es.onerror = () => { if (es.readyState === 2) { es.close(); if (!S) return done(false); setTimeout(listen, 3000); } if (S && !lost) { lost = true; toast('Verbindung verloren. Ich versuche es weiter.', 'fehler'); } };
     });
     return {
@@ -133,7 +133,7 @@
     paint($('bar'), bar, 'bar');
     const v = VIEWS[ui.view]; $('panel').hidden = !v || !!placing; document.body.classList.toggle('side', !$('panel').hidden);
     if (v && !placing) { const html = v(); if (html) paint($('panel'), html, ui.view + (ui.id || '') + (ui.row || '') + (ui.tab || '') + (ui.part || '')); else close(); }
-    renderPlacer(); Guide.render(guideWorld());
+    renderPlacer(); Guide.render(guideWorld()); Handy.render({ S, esc, eur, icon, time, store, act, paint, $, clock: () => String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0') });
   }
   /** Was die Assistentin sehen und tun darf. */
   const guideWorld = () => ({ S, E, ui, store, placing, esc, eur, paint, locked, mine, open, el: $('guide'), face: (id) => Faces.svg(id, S.me.color), goto: (id) => DO.goto({ id }), center: () => (booted ? GameMap.map.getCenter().toArray() : [10, 50]), fly: (...a) => GameMap.fly(...a) });
@@ -813,6 +813,7 @@
     unitRow: (d) => { placing.row = +d.r; render(); }, masts: (d) => placeMasts(byId.get(d.id)), undoMast: async () => { const i = placing.id; await act('undoMast', { id: i }); if (placing) GameMap.reach(byId.get(i)); render(); },
     undoUnit: () => act('undoUnit', { id: placing ? placing.id : ui.id }), unitsDone: () => { const i = placing.id; open('firm', { id: i }); },
     roof: () => act('roof', { id: ui.id }, 'Das Solardach ist fertig.'), sky: () => { Sky.on = !Sky.on; store.set('himmel', Sky.on ? '' : 'aus'); render(); },
+    handy: () => { if (!Handy.open && innerWidth < 1100 && ui.view) close(); Handy.toggle(); }, handyApp: (d) => Handy.show(d.v), handyAnswer: (d) => Handy.reply(d),
     lensMenu: () => { lensOpen = !lensOpen; lensMenu(); }, lens: (d) => { lensOpen = false; if (d.v !== Lens.on) Lens.set(d.v || Lens.on); lensMenu(); legend(); },
     kinds: () => { GameMap.kinds(!GameMap.kindsOn); legend(); render(); },
     life: () => { Life.on = !Life.on; render(); },

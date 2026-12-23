@@ -1,11 +1,12 @@
 {
-  "version": "0.27.0",
-  "file": "game-0.27.0.json.gz",
-  "size": 1810679,
-  "sha256": "112d66084a736474bdf008913a1430b7c17a84e08670bfd7850cdadc8116ab0e",
+  "version": "0.28.0",
+  "file": "game-0.28.0.json.gz",
+  "size": 1821652,
+  "sha256": "918da3d941a2afb0a3ecd67491184e6a3c965710e0aab50637ab9de8f5003606",
   "notes": [
-    "Karten-Ansichten: ein Knopf rechts unten färbt die Karte ein",
-    "Sieh, wo viele Kunden sind, wer wo wohnt und wo Wind und Sonne stark sind",
-    "Sieh, welches Viertel dir gehört, welches Rivalen, und wo die Luft schmutzig ist"
+    "Firmen-Handy: Nachrichten, Anrufe und Schlagzeilen auf einem Handy",
+    "Leute rufen an und machen dir Angebote, zum Beispiel günstige Ware oder einen Bericht über deinen Laden",
+    "Die Zeitung Morgenrot schreibt über deine Firmen und die Rivalen",
+    "Weniger Meldungen auf der Karte, kleine Hinweise landen im Handy"
   ]
 }

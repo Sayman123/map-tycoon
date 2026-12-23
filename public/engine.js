@@ -2,9 +2,9 @@
    Dieselbe Datei läuft im Server (Mehrspieler) und im Browser (Solo).
    Alle Mengen gelten pro echter Minute. Ein Spieltag dauert 10 Minuten. */
 (function (root, factory) {
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./geodata.js'), require('./concern.js'), require('./affairs.js'), require('./travel.js'), require('./people.js'), require('./leisure.js'), require('./calendar.js'), require('./stocks.js'), require('./ledger.js'), require('./decor.js'), require('./nature.js'), require('./badges.js'), require('./motor.js'), require('./webshop.js'), require('./clients.js'), require('./estate.js'), require('./folk.js'), require('./hours.js'), require('./deals.js'), require('./services.js'));
-  else root.Engine = factory(root.GEO, root.Concern, root.Affairs, root.Travel, root.People, root.Leisure, root.Calendar, root.Stocks, root.Ledger, root.Decor, root.Nature, root.Badges, root.Motor, root.Webshop, root.Clients, root.Estate, root.Folk, root.Hours, root.Deals, root.Services);
-})(typeof self !== 'undefined' ? self : this, function (GEO, Concern, Affairs, Travel, People, Leisure, Calendar, Stocks, Ledger, Decor, Nature, Badges, Motor, Webshop, Clients, Estate, Folk, Hours, Deals, Services) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./geodata.js'), require('./concern.js'), require('./affairs.js'), require('./travel.js'), require('./people.js'), require('./leisure.js'), require('./calendar.js'), require('./stocks.js'), require('./ledger.js'), require('./decor.js'), require('./nature.js'), require('./badges.js'), require('./motor.js'), require('./webshop.js'), require('./clients.js'), require('./estate.js'), require('./folk.js'), require('./hours.js'), require('./deals.js'), require('./services.js'), require('./phone.js'));
+  else root.Engine = factory(root.GEO, root.Concern, root.Affairs, root.Travel, root.People, root.Leisure, root.Calendar, root.Stocks, root.Ledger, root.Decor, root.Nature, root.Badges, root.Motor, root.Webshop, root.Clients, root.Estate, root.Folk, root.Hours, root.Deals, root.Services, root.Phone);
+})(typeof self !== 'undefined' ? self : this, function (GEO, Concern, Affairs, Travel, People, Leisure, Calendar, Stocks, Ledger, Decor, Nature, Badges, Motor, Webshop, Clients, Estate, Folk, Hours, Deals, Services, Phone) {
   'use strict';
 
   const DAY_MS = 10 * 60 * 1000;
@@ -373,7 +373,7 @@
   const strip = (b) => { if (b.work) S.finish(b); delete b.web; delete b.ship; delete b.fans; delete b.bored; delete b.deal; delete b.hours; delete b.extra; delete b.gain; delete b.fresh; delete b.stars; delete b.votes; delete b.boss; delete b.self; delete b.mod; delete b.stage; };
   function unindex(w, b) { w.byOwner.set(b.owner, owned(w, b.owner).filter((x) => x !== b)); }
   const id = (w, p) => p + (w.nextId++).toString(36);
-  const note = (w, pid, text, kind) => { if (pid !== NPC) w.events.push({ to: pid, text, kind: kind || 'info' }); };
+  const note = (w, pid, text, kind) => { if (pid === NPC) return; w.events.push({ to: pid, text, kind: kind || 'info' }); P.log(w, pid, text, kind); };
   const eur = (n) => Math.round(n).toLocaleString('de-DE') + ' €';
 
   function addBuilding(w, owner, type, pos, site, extra) {
@@ -603,7 +603,7 @@
 
   // ---------- Zeitschritt ----------
   /** Das Spiel war zu: Fristen von Aufträgen und Verträgen laufen in dieser Zeit nicht weiter. */
-  function away(w, ms) { for (const p of Object.values(w.players)) { for (const j of p.jobs || []) { j.until += ms; if (j.end) j.end += ms; } for (const c of p.clients || []) { c.until += ms; if (c.next) c.next += ms; } } }
+  function away(w, ms) { for (const p of Object.values(w.players)) { for (const j of p.jobs || []) { j.until += ms; if (j.end) j.end += ms; } for (const c of p.clients || []) { c.until += ms; if (c.next) c.next += ms; } } P.later(w, ms); }
   function tick(w, now) {
     let left = Math.min(now - w.now, 8 * 3600 * 1000);
     if (left <= 0) return;
@@ -731,7 +731,7 @@
       delete b.revNow; delete b.expNow;
     }
 
-    X.step(w, m); Y.step(w, m); Z.step(w, m); N.step(w, m); M.step(w, m); D.step(w); V.step(w, m); C.step(w, m); U.step(w, m); A.step(w, m);
+    X.step(w, m); Y.step(w, m); Z.step(w, m); N.step(w, m); M.step(w, m); D.step(w); V.step(w, m); C.step(w, m); U.step(w, m); A.step(w, m); P.step(w);
     for (const pid in w.players) {
       const p = w.players[pid], g = GOALS[p.goal];
       if (g && g.done(p, w)) { p.goal++; p.cash += g.reward; D.earn(p, null, g.reward, 'auftrag'); note(w, pid, 'Ziel erreicht: ' + g.text + '. Belohnung: ' + eur(g.reward), 'ziel'); }
@@ -812,6 +812,7 @@
   const T = Hours({ TYPES, DAY_MS, fail, mine });
   const H = Deals({ TYPES, clamp, fail, mine, pay, note, eur, RANKS: X.RANKS, folk: Q, spend: (...a) => D.spend(...a) });
   const W = Services({ TYPES, clamp, fail, pay, mine, place, distKm, siteInfo, weather, hour: T.hour, capacity: (...a) => capacity(...a), sellPrice: (...a) => sellPrice(...a) });
+  const P = Phone({ TYPES, GOODS, clamp, owned, netWorth, capacity, handles, eur, fail, pay, personName, id, deals: H, season: (w) => Calendar.SEASONS[Calendar.season([13, 50], w.now)], earn: (...a) => D.earn(...a), spend: (...a) => D.spend(...a) });
   const S = Estate({ TYPES, clamp, fail, pay, mine, note });
   const D = Ledger({ TYPES, DAY_MS, owned, netWorth });
   const M = Stocks({ income: (p, sum) => D.earn(p, null, sum, 'boerse'), RIVALS: X.RIVALS, RANKS: X.RANKS, clamp, owned, value, note, eur, fail, pay, int, swallow: X.swallow });
@@ -1108,7 +1109,7 @@
   const N = People({ TYPES, GOODS, clamp, hash, owned, netWorth, note, eur, fail, pay, has, mine, clean, person, applicants, jobs, fillJobs, needsGoods });
   const A = Badges({ TYPES, owned, netWorth, note, eur, mean: U.mean, floors: (b) => S.FLOORS[b.level - 1], grown: (w, pos) => Z.grown(w, pos), earn: (p, sum) => D.earn(p, null, sum, 'auftrag') });
   const L = Leisure({ TYPES, GOODS, clamp, hash, distKm, owned, note, fail, drawPower: (...a) => drawPower(...a), mod: (...a) => N.mod(...a), season: Calendar.season, festival: (now) => { const f = Calendar.festival(now); return f && Calendar.FESTE[f].name; } });
-  Object.assign(COMMANDS, X.COMMANDS, Y.COMMANDS, Z.COMMANDS, N.COMMANDS, M.COMMANDS, G.COMMANDS, U.COMMANDS, V.COMMANDS, O.COMMANDS, C.COMMANDS, S.COMMANDS, T.COMMANDS, H.COMMANDS, W.COMMANDS);
+  Object.assign(COMMANDS, X.COMMANDS, Y.COMMANDS, Z.COMMANDS, N.COMMANDS, M.COMMANDS, G.COMMANDS, U.COMMANDS, V.COMMANDS, O.COMMANDS, C.COMMANDS, S.COMMANDS, T.COMMANDS, H.COMMANDS, W.COMMANDS, P.COMMANDS);
   function command(w, pid, cmd, args) {
     const p = has(w.players, pid) && w.players[pid];
     if (!p || !has(COMMANDS, cmd)) return { ok: false, error: 'Unbekannter Befehl.' };
@@ -1120,7 +1121,7 @@
   function view(w, pid, sinceRev) {
     const p = w.players[pid], mineList = owned(w, pid);
     const v = {
-      now: w.now, rev: w.rev, concern: X.view(w, p), stocks: M.view(w, p), affairs: Y.view(w, p), towns: Z.view(w, p), nature: U.view(w, p), clients: C.stock(w, p), badges: A.view(w, p),
+      now: w.now, rev: w.rev, paper: w.paper || [], concern: X.view(w, p), stocks: M.view(w, p), affairs: Y.view(w, p), towns: Z.view(w, p), nature: U.view(w, p), clients: C.stock(w, p), badges: A.view(w, p),
       me: Object.assign({}, p, { goal: GOALS[p.goal] ? { text: GOALS[p.goal].text, reward: GOALS[p.goal].reward, nr: p.goal + 1, of: GOALS.length } : null, worth: netWorth(w, pid) }),
       mine: mineList.map((b) => ({ id: b.id, stock: b.stock, price: b.price, auto: b.auto, depot: b.depot, mode: b.mode, on: b.on, why: b.why || '', rev: b.rev, exp: b.exp, base: b.base, demand: b.demand, wealth: b.wealth, wind: b.wind, staff: b.staff, boss: b.boss, self: b.self, mod: b.mod, collect: b.collect, last: b.last, load: b.fleet && b.fleet.map((v) => v.load), homes: b.homes, tenants: b.tenants, crowd: b.crowd, book: b.book, fresh: b.fresh, web: b.web, svc: b.svc, ship: b.ship, fans: b.fans, bored: b.bored, stars: b.stars, votes: b.votes, dirt: U.dirtAt(w, b.pos, b.id), run: b.run })),
       shipments: Object.values(w.shipments).map((s) => ({ id: s.id, owner: s.owner, good: s.good, qty: s.qty, from: s.from, to: s.to, dest: s.dest, t0: s.t0, t1: s.t1, label: s.label, load: s.load, road: s.road, client: s.client, air: s.air, own: s.own, car: s.car, depot: s.depot })),
@@ -1136,5 +1137,5 @@
     return v;
   }
 
-  return { services: W, deals: H, hours: T, folk: Q, estate: S, away, clients: C, webshop: O, motor: V, nature: U, badges: A.LIST, decor: G, ledger: D, crew: N, leisure: L, calendar: Calendar, stocks: M, needsHouse, RANKS: X.RANKS, LOGOS: X.LOGOS, ADS: X.ADS, RIVALS: X.RIVALS, rankFor: X.rankFor, allowed: X.allowed, isRival: X.isRival, EVENTS: Y.EVENTS, eventHere: Y.here, repairCost: Y.repairCost, startEvent: Y.start, LINES: Z.LINES, targets: Z.targets, routePlan: Z.plan, routePhase: Z.phase, townKey: Z.key, NEEDS: Z.NEEDS, checkSite: Z.check, setFronts, eventFronts: Y.fronts, SPACE, spaceOf, plots, covers, taken, unitWhy, metresTo, sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
+  return { phone: P, services: W, deals: H, hours: T, folk: Q, estate: S, away, clients: C, webshop: O, motor: V, nature: U, badges: A.LIST, decor: G, ledger: D, crew: N, leisure: L, calendar: Calendar, stocks: M, needsHouse, RANKS: X.RANKS, LOGOS: X.LOGOS, ADS: X.ADS, RIVALS: X.RIVALS, rankFor: X.rankFor, allowed: X.allowed, isRival: X.isRival, EVENTS: Y.EVENTS, eventHere: Y.here, repairCost: Y.repairCost, startEvent: Y.start, LINES: Z.LINES, targets: Z.targets, routePlan: Z.plan, routePhase: Z.phase, townKey: Z.key, NEEDS: Z.NEEDS, checkSite: Z.check, setFronts, eventFronts: Y.fronts, SPACE, spaceOf, plots, covers, taken, unitWhy, metresTo, sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
 });

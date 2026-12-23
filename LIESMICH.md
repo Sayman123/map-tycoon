@@ -44,6 +44,8 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 - `public/works.js`: Modelle für Taxi, Bus, Müllwagen und ihre Höfe
 - `public/rides.js`: Taxis, Busse und Müllwagen unterwegs
 - `public/lens.js`: Karten-Ansichten aus farbigen Sechsecken
+- `public/phone.js`: Regeln für Nachrichten, Anrufe und Schlagzeilen
+- `public/handy.js`: das Handy auf dem Bildschirm
 
 ## Quellen
 Straßen und Gebäude: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles, Daten von OpenStreetMap. Länder und Städte: Natural Earth (gemeinfrei). Kartenprogramm: MapLibre GL JS. Symbole: Lucide. Schrift: Rubik.

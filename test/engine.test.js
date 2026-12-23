@@ -392,3 +392,10 @@ test('Dienste: Wagen, Buslinie, Altstoffe und Kundenbonus', () => {
   run(w, 4); assert.ok(t.rev > 0 && b.rev > 0 && m.rev > 0); assert.ok(m.stock.altstoff > 0 && m.svc.sum > 20); const full = V.pace(t); ok(E.command(w, p, 'buyCar', { id: t.id })); assert.equal(V.pace(t), full * 2); ok(E.command(w, p, 'buyCar', { id: t.id })); no(E.command(w, p, 'buyCar', { id: t.id }), /kein Platz/); ok(E.command(w, p, 'sellCar', { id: t.id })); no(E.command(w, p, 'sellCar', { id: m.id }), /mindestens/);
   assert.ok(E.handles(m, 'altstoff')); assert.ok(E.nature.dirtAt(w, near(0, 0.02)) === 0); r.auto = 'alles'; r.self = true; run(w, 6); assert.ok((r.stock.stahl || 0) > 0 || r.rev > 0, 'macht Stahl'); ok(E.command(w, p, 'dropStop', { id: b.id, all: true })); assert.equal(b.stops, undefined);
 });
+
+test('Handy: Nachrichten, Anrufe und Schlagzeilen', () => {
+  const w = fresh(), p = player(w, 'Hanna'), P = w.players[p], H = E.phone; ok(E.command(w, p, 'start', { type: 'eiswagen', pos: BERLIN })); P.cash = 5e4; const van = Object.values(w.buildings).find((b) => b.owner === p); van.auto = 'aus'; const seen = new Set();
+  for (let i = 0; i < 400; i++) { van.stock.eis = i % 2 ? 40 : 0; delete van.deal; const c = H.invent(w, P); if (!c) continue; seen.add(c.k); assert.ok(c.text.length > 30 && !/undefined|NaN|\{/.test(c.text), c.text); P.call = c; const cash = P.cash, r = E.command(w, p, 'answer', { id: c.id, yes: true }); ok(r); assert.ok(r.text && !P.call); assert.equal(P.cash > cash, c.k === 'kaeufer', c.k); P.cash = 5e4; }
+  assert.equal(seen.size, 5); no(E.command(w, p, 'answer', { id: 'x', yes: true }), /vorbei/); const c = H.invent(w, P) || H.invent(w, P) || { id: 'h1', k: 'presse', until: w.now + 1e4 }; P.call = c; const cash = P.cash; ok(E.command(w, p, 'answer', { id: c.id, yes: false })); assert.equal(P.cash, cash);
+  delete P.call; P.callAt = 0; run(w, 12); assert.ok(P.inbox.length > 0 && P.inbox.length <= 40); assert.ok(w.paper.length > 0); assert.ok(E.view(w, p).paper.length > 0); for (let i = 0; i < 90; i++) H.log(w, p, 'Text ' + i, 'info'); assert.equal(P.inbox.length, 40);
+});
