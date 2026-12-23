@@ -1,11 +1,13 @@
 {
-  "version": "0.17.0",
-  "file": "game-0.17.0.json.gz",
-  "size": 1705590,
-  "sha256": "4db078863c06e35859dee986c395cb10e6e0ed0fce15472cafc9082f08c1dba9",
+  "version": "0.18.0",
+  "file": "game-0.18.0.json.gz",
+  "size": 1730557,
+  "sha256": "ee6780a9fefc30295399d1112794d666c3117f0806a6b243ec440c8d918012b7",
   "notes": [
-    "Lebendige Stadt: Busse halten an Haltestellen, Züge fahren auf den echten Gleisen, dazu Fahrräder, Hunde, Polizei, Feuerwehr und Rettungswagen",
-    "Neuer Bereich Gestalten: Baum, Blumenbeet, Bank, Laterne, Schild, Fahrradständer, Terrasse, Parkplatz und Springbrunnen locken mehr Kunden an",
-    "Terrassen wirken im Sommer doppelt"
+    "Kunden geben Sterne für Preis, Auswahl und Bedienung und schreiben Bewertungen",
+    "Umwelt: Fabriken rauchen und machen Dreck, Filter, Parks und sauberer Strom helfen",
+    "Neue Kraftwerke: Wasserkraft, Biogas, Gaskraftwerk und Solarturm",
+    "Stadtprojekte: Haltestelle, Spielplatz, Stadtpark und Schule lassen deinen Bezirk wachsen",
+    "Album mit 32 Abzeichen"
   ]
 }

@@ -87,14 +87,16 @@
     const grown = (w, pos) => { const t = w.towns[key(pos)]; return t ? t.g : 0; };
     function served(w) {
       const m = new Map(); for (const pid in w.players) for (const b of owned(w, pid)) {
-        const t = TYPES[b.type]; if (!b.on || !(t.sell || t.guests || b.mode === 'haushalte' || t.rent)) continue; const k = key(b.pos); if (!m.has(k)) m.set(k, { have: new Set(), pos: b.pos, city: b.city, homes: 0, fun: 0 }); const o = m.get(k);
-        if (t.sell) for (const g in t.sell) if ((b.stock[g] || 0) > 0 && b.price <= 1.3) o.have.add(g); if (b.mode === 'haushalte' && t.out && b.rev > 0.5) o.have.add(Object.keys(t.out)[0]); if (b.roof) o.have.add('strom'); if (t.rent) o.homes++; if (t.guests && b.crowd > 0) o.fun++;
+        const t = TYPES[b.type]; if (!b.on || !(t.sell || t.guests || b.mode === 'haushalte' || t.rent || t.gift)) continue; const k = key(b.pos); if (!m.has(k)) m.set(k, { have: new Set(), pos: b.pos, city: b.city, homes: 0, fun: 0, gift: {} }); const o = m.get(k);
+        if (t.sell) for (const g in t.sell) if ((b.stock[g] || 0) > 0 && b.price <= 1.3) o.have.add(g); if (b.mode === 'haushalte' && t.out && b.rev > 0.5) o.have.add(Object.keys(t.out)[0]); if (b.roof) o.have.add('strom'); if (t.rent) o.homes++; if (t.guests && b.crowd > 0) o.fun++; if (t.gift) o.gift[b.type] = (o.gift[b.type] || 0) + 1;
       } return m;
     }
+    /** Geschenke an die Stadt. Das zweite von einer Art bringt nur noch gut die Hälfte. */
+    const gifts = (g) => { let s = 0; for (const k in g) for (let i = 0; i < g[k]; i++) s += TYPES[k].gift * Math.pow(0.6, i); return s; };
     function grow(w, m) {
       const S = served(w); for (const [k, o] of S) if (!w.towns[k]) w.towns[k] = { k, pos: o.pos, city: o.city || '', g: 0, homes: [] };
       for (const k in w.towns) {
-        const t = w.towns[k], o = S.get(k), was = Math.floor(t.g * 10); t.want = o ? Math.min(MAX, [...o.have].reduce((s, g) => s + (NEEDS[g] || 0), 0) / ALL * MAX + Math.min(0.1, o.homes * 0.02) + Math.min(0.12, o.fun * 0.04)) : 0; t.have = o ? [...o.have] : [];
+        const t = w.towns[k], o = S.get(k), was = Math.floor(t.g * 10); t.want = o ? Math.min(MAX, [...o.have].reduce((s, g) => s + (NEEDS[g] || 0), 0) / ALL * MAX + Math.min(0.1, o.homes * 0.02) + Math.min(0.12, o.fun * 0.04)) + Math.min(0.4, gifts(o.gift)) : 0; t.have = o ? [...o.have] : [];
         t.g += (t.want - t.g) * (1 - Math.exp(-m / (t.want > t.g ? 50 : 240))); if (t.g < 0.004 && !o) { if (!t.homes.length) delete w.towns[k]; continue; }
         if (Math.floor(t.g * 10) > was && t.want > t.g) for (const pid in w.players) if (owned(w, pid).some((b) => key(b.pos) === k)) note(w, pid, 'Dein Bezirk ' + (t.city ? 'in ' + t.city + ' ' : '') + 'wächst: ' + Math.floor(t.g * 10) * 10 + ' % mehr Einwohner.', 'ziel');
       }

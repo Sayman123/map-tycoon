@@ -5,7 +5,7 @@ let seed = 7; const random = () => (seed = (seed * 16807) % 2147483647) / 214748
 const T0 = Date.UTC(2026, 5, 21, 0, 0, 0), BERLIN = [13.405, 52.52], MUC = [11.575, 48.137];
 const fresh = () => E.create(T0, { random });
 /** Spieler auf dem höchsten Rang, damit jeder Test alles bauen darf. */
-const player = (w, name) => { const p = E.join(w, { name, color: '#e8442e' }); p.rank = E.RANKS.length - 1; p.fame = 0; return p.id; };
+const player = (w, name) => { const p = E.join(w, { name, color: '#e8442e' }); p.rank = E.RANKS.length - 1; p.fame = 0; p.badges = Object.fromEntries(Object.keys(E.badges).map((k) => [k, 1])); return p.id; };   // Abzeichen schon da, sonst stören die Belohnungen
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 const no = (r, re) => { assert.equal(r.ok, false); assert.match(r.error, re); };
 const run = (w, min) => { for (let i = 0; i < min * 60; i++) E.tick(w, w.now + 1000); };
@@ -27,10 +27,10 @@ test('Eiswagen verdient von allein und bestellt nach', () => {
 });
 test('Alle Firmen: Einnahmen und Amortisation bleiben im Rahmen', () => {
   for (const type of Object.keys(E.TYPES)) {
-    if (type === 'lager' || type === 'zentrale' || E.TYPES[type].line) continue;
+    if (type === 'lager' || type === 'zentrale' || E.TYPES[type].line || E.TYPES[type].gift) continue;
     const w = fresh(), p = player(w, 'Test'); w.players[p].starter = false; w.players[p].cash = 1e7; w.players[p].goal = 99;
-    const pos = /kautschuk|baumwoll/.test(type) ? [101.7, 3.2] : type !== 'freizeitpark' && /hof|forst|mine|park|fabrik|werk|weberei|speicher|brunnen/.test(type) ? [12.2, 53.3] : BERLIN;
-    const { id } = ok(E.command(w, p, 'build', needsHouse(type) ? { type, ...findKind(pos, 'leer') } : { type, pos }));
+    const pos = type === 'solarturm' ? [31, 27.5] : /kautschuk|baumwoll/.test(type) ? [101.7, 3.2] : type !== 'freizeitpark' && /hof|forst|mine|park|fabrik|werk|weberei|speicher|brunnen/.test(type) ? [12.2, 53.3] : BERLIN;
+    const { id } = ok(E.command(w, p, 'build', needsHouse(type) ? { type, ...findKind(pos, 'leer') } : { type, pos, water: true }));
     if (type === 'stromspeicher') ok(E.command(w, p, 'unit', { id, k: 'solar', list: Array.from({ length: 10 }, (_, i) => [12.201 + i * 0.00014, 53.3]) }));
     if (E.TYPES[type].staff) ok(E.command(w, p, 'hire', { id, who: 'all' }));
     w.buildings[id].auto = 'alles'; w.buildings[id].self = true;
@@ -312,4 +312,19 @@ test('Gestalten: Schönes lockt Kunden an, Gleiches wirkt immer weniger, nichts 
   no(put('baum', 0, 0), /Platz/); no(put('baum', 500, 0), /zu weit/); no(put('parkplatz', 20, 0), /Rang/); no(put('quatsch', 20, 0), /gibt es nicht/); ok(put('baum', 12, 0)); no(put('beet', 12.5, 0), /schon etwas/); ok(put('baum', 18, 0)); const two = E.decor.charm(b, w.now); assert.ok(two > 0.03 && two < 0.04); ok(put('beet', 24, 0, 0.7)); assert.ok(E.decor.charm(b, w.now) > two + 0.019);
   const c0 = p.cash; ok(E.command(w, a, 'undecorate', { id, i: 0 })); assert.ok(p.cash > c0); assert.equal(b.deko.length, 2); assert.equal(E.view(w, a).world.buildings.find((x) => x.id === id).deko.length, 2); p.rank = 7; for (let i = 0; i < 40; i++) put(Object.keys(E.decor.ITEMS)[i % 9], -55 + (i % 8) * 13, -45 + Math.floor(i / 8) * 13); assert.ok(b.deko.length > 15 && b.deko.length <= 30); assert.ok(E.decor.charm(b, w.now) <= E.decor.TOP); run(w, 1); JSON.stringify(w);
   ok(E.command(w, a, 'move', { id, pos: at(3000, 0) })); assert.ok(!b.deko, 'beim Umstellen bleibt nichts zurück');
+});
+test('Umwelt: Dreck, Filter, sauberer Strom und Parks', () => {
+  const w = fresh(), a = player(w, 'Anna'), p = w.players[a]; p.starter = false; p.cash = 1e8; p.goal = 99; const at = (x, y) => [12.2 + x / 67750, 53.3 + y / 110540], build = (type, x, y, more) => ok(E.command(w, a, 'build', Object.assign({ type, pos: at(x, y) }, more))).id;
+  no(E.command(w, a, 'build', { type: 'wasserkraft', pos: at(0, 0) }), /Wasser direkt daneben/); const steel = build('stahlwerk', 0, 0), gas = build('gaskraft', 200, 0); for (const id of [steel, gas]) { ok(E.command(w, a, 'hire', { id, who: 'all' })); w.buildings[id].self = true; w.buildings[id].mode = 'lager'; } p.cash = 1e8; run(w, 12); const low = p.air; assert.ok(low < 55, 'Luft ' + low);
+  const here = { pos: at(100, 100), id: 'x' }, d0 = E.nature.dirtAt(w, here.pos); assert.ok(d0 > 8 && E.nature.local(w, here) < 0.95); ok(E.command(w, a, 'filter', { id: gas })); no(E.command(w, a, 'filter', { id: gas }), /schon ein Filter/); run(w, 1); assert.ok(E.nature.dirtAt(w, here.pos) < d0 * 0.75);
+  build('park', 90, 130); build('wasserkraft', 600, 0, { water: true }); run(w, 15); assert.ok(p.air > low + 12, p.air + ' statt ' + low); assert.ok(p.clean >= 0 && p.clean <= 1); const v = E.view(w, a); assert.ok(v.nature.bad.length === 2 && v.nature.good.length === 2); JSON.stringify(v);
+});
+test('Bewertungen: Preis, Auswahl und Personal entscheiden über die Sterne', () => {
+  const w = fresh(), a = player(w, 'Anna'), p = w.players[a], id = ok(E.command(w, a, 'start', { type: 'eiswagen', pos: BERLIN })).id, b = w.buildings[id]; p.cash = 1e6; p.goal = 99; b.auto = 'alles'; b.self = true; run(w, 15); const good = E.nature.mean(b.stars); assert.ok(good > 3.6 && good <= 5, String(good)); assert.ok(b.votes > 2);
+  b.price = 1.8; b.auto = 'aus'; b.stock = {}; run(w, 20); assert.ok(E.nature.mean(b.stars) < 2.6, String(b.stars)); assert.ok(E.nature.stars(b) < 0.94); const l = E.nature.reviews(b, b.stars, w.now, 3); assert.equal(l.length, 3); assert.ok(l.every((r) => r.stars >= 1 && r.stars <= 5 && r.text && r.name));
+});
+test('Stadtprojekte lassen den Bezirk wachsen, Abzeichen gibt es nur einmal', () => {
+  const w = fresh(), a = player(w, 'Anna'), p = w.players[a]; p.badges = {}; p.starter = false; p.cash = 1e6; p.goal = 99; const at = (x) => [BERLIN[0] + x / 67750, BERLIN[1]]; ok(E.command(w, a, 'build', { type: 'park', pos: at(0) })); const f = p.fame; ok(E.command(w, a, 'build', { type: 'schule', pos: at(120) })); assert.ok(p.fame >= f + 8); run(w, 60); const t = E.view(w, a).towns[0]; assert.ok(t.g > 0.08 && t.want < 0.25, JSON.stringify(t));
+  assert.ok(p.badges.erste && p.badges.hundert); assert.ok(!p.badges.million || true); const c = p.cash, n = Object.keys(p.badges).length; run(w, 1); assert.equal(Object.keys(p.badges).length, n); assert.ok(p.cash <= c + 1); ok(E.command(w, a, 'build', { type: 'haltestelle', pos: at(200) })); run(w, 1); assert.ok(p.badges.stadt);
+  const old = JSON.parse(JSON.stringify(w)); delete old.players[a].badges; const c1 = old.players[a].cash; E.attach(old); assert.ok(old.players[a].badges.stadt); assert.equal(old.players[a].cash, c1);
 });

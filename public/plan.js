@@ -17,15 +17,15 @@ const Plan = (() => {
     for (const l of G.lines) if (l.a < x + w + l.half && l.c > x - w - l.half && l.b < y + d + l.half && l.e > y - d - l.half && l.pts.some((p, i) => i && cuts(l.pts[i - 1], p, x, y, w + l.half, d + l.half))) return l.kind;
     return '';
   }
-  const TEXT = { haus: 'Hier steht ein Haus.', wasser: 'Hier ist Wasser.', strasse: 'Hier verläuft eine Straße.', gleis: 'Hier verläuft ein Gleis oder Bach.', firma: 'Hier steht schon eine Firma.', anlage: 'Hier stehen schon Solarpanels oder Windräder.', mast: 'Hier steht ein Strommast.', lager: 'Hier steht ein Großlager.', deko: 'Hier steht schon etwas.' };
+  const TEXT = { haus: 'Hier steht ein Haus.', wasser: 'Hier ist Wasser.', strasse: 'Hier verläuft eine Straße.', gleis: 'Hier verläuft ein Gleis.', bach: 'Hier fließt ein Bach.', firma: 'Hier steht schon eine Firma.', anlage: 'Hier stehen schon Solarpanels oder Windräder.', mast: 'Hier steht ein Strommast.', lager: 'Hier steht ein Großlager.', deko: 'Hier steht schon etwas.' };
   const shift = (pos, x, y) => [pos[0] + x / (111320 * Math.cos(pos[1] * Math.PI / 180)), pos[1] + y / 110540];
 
   /** Prüft Gebäude vom selben Typ an mehreren Orten. rule(ort, frühere) nennt einen Grund aus den Spielregeln. */
   function check(world, type, spots, o) {
     const [w, d] = E.spaceOf(type, o && o.level), cell = w > 40 ? CELL * 2.2 : CELL, nx = Math.max(1, Math.round(2 * w / cell)), ny = Math.max(1, Math.round(2 * d / cell)), cw = w / nx, cd = d / ny, items = []; let text = '';
     for (const pos of spots) {
-      const G = Cargo.ground(pos, Math.max(w, d) + 8), plots = E.plots(world, pos, Math.max(w, d) + 2, o && o.skip), cells = []; if (type === 'hafen') G.solid = G.solid.filter((s) => s.kind !== 'wasser');   // ein Hafen darf ins Wasser ragen
-      let bad = (o && o.rule && o.rule(pos, items)) || (E.siteInfo(pos).land ? '' : TEXT.wasser); const all = !!bad;
+      const G = Cargo.ground(pos, Math.max(w, d) + 16), plots = E.plots(world, pos, Math.max(w, d) + 2, o && o.skip), cells = [], river = E.TYPES[type] && E.TYPES[type].river, dry = river && !G.solid.concat(G.lines).some((s) => (s.kind === 'wasser' && (inside(0, 0, s.r) || s.r.some((p, i) => i && cuts(s.r[i - 1], p, 0, 0, w + 12, d + 12)))) || (s.kind === 'bach' && s.pts.some((p, i) => i && cuts(s.pts[i - 1], p, 0, 0, w + 12, d + 12)))); if (river) G.lines = G.lines.filter((l) => l.kind !== 'bach'); if (type === 'hafen' || river) G.solid = G.solid.filter((s) => s.kind !== 'wasser');   // ein Hafen darf ins Wasser ragen
+      let bad = (o && o.rule && o.rule(pos, items)) || (E.siteInfo(pos).land ? '' : TEXT.wasser) || (dry ? 'Hier ist kein Wasser. Geh näher an einen Fluss, einen See oder die Küste.' : ''); const all = !!bad;
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const x = (2 * i + 1) * cw - w, y = (2 * j + 1) * cd - d, k = why(G, plots, x, y, cw, cd); if (k && !bad) bad = TEXT[k]; cells.push([x, y, cw, cd, !k && !all]); }
       if (!bad) bad = E.taken(world, type, pos, o && o.skip, o && o.level);        // etwas Abstand zu Nachbarn
       items.push({ pos, ok: !bad, cells }); text = text || bad;

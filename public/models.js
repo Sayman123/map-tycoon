@@ -10,7 +10,7 @@ const Models = (() => {
     tri(a, b, c, n, col) {
       for (const [p, q] of [[a, n[0]], [b, n[1]], [c, n[2]]]) { const P = this.tf ? this.tf(p) : p, O = this.tf ? this.tf([0, 0, 0]) : [0, 0, 0], N = this.tf ? this.tf(q).map((x, i) => x - O[i]) : q; this.v.push(...P, ...N, ...col, this.part); }
     }
-    quad(a, b, c, d, n, col) { const m = Array.isArray(n[0]) ? n : [n, n, n, n]; this.tri(a, b, c, [m[0], m[1], m[2]], col); this.tri(a, c, d, [m[0], m[2], m[3]], col); }
+    quad(a, b, c, d, n, col) { const m = Array.isArray(n[0]) ? n : [n, n, n, n]; this.tri(a, b, c, [m[0], m[1], m[2]], col); this.tri(a, c, d, [m[0], m[2], m[3]], col); return this; }
     box(x, y, z, w, d, h, color) {
       const c = hex(color), X = [x - w / 2, x + w / 2], Y = [y - d / 2, y + d / 2], Z = [z, z + h], p = (i, j, k) => [X[i], Y[j], Z[k]];
       this.quad(p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1), [0, -1, 0], c); this.quad(p(1, 1, 0), p(0, 1, 0), p(0, 1, 1), p(1, 1, 1), [0, 1, 0], c);

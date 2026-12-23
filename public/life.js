@@ -87,7 +87,7 @@ const Life = (() => {
       make.depot = M.depot(); make.clkw = M.lorry(); make.dlkw = M.lorry(true);
       for (const k in M.UNITS) make[k] = M.UNITS[k]();
       M.CARS.forEach((k) => { make['c' + k] = M.car(k); make['d' + k] = M.car(k, true); }); M.PEOPLE.forEach((o, i) => { make['p' + i] = M.person(o); make['q' + i] = M.person(o, true); });
-      make.roof1 = M.roof1(); make.roof2 = M.roof2(); make.lamp = M.lamp(); make.lampLight = M.light(6.5); make.beamLight = M.beam();
+      make.roof1 = M.roof1(); make.roof2 = M.roof2(); make.lamp = M.lamp(); make.lampLight = M.light(6.5); make.puff = new M.Mesh().ball(0, 0, 0, 1, 'T', 9, 0.85); make.beamLight = M.beam();
       Object.assign(make, { cbus: City.bus(), dbus: City.bus(true), cpolizei: City.police(), dpolizei: City.police(true), crtw: City.ambulance(), drtw: City.ambulance(true), cfeuerwehr: City.fire(), dfeuerwehr: City.fire(true), halte: City.stop(), zugkopf: City.wagon(true), zugwagen: City.wagon(false) });
       for (let i = 0; i < 3; i++) make['hund' + i] = City.dog(i); BIKERS.forEach((o, i) => { make['rad' + i] = City.cyclist(o); make['radf' + i] = City.cyclist(o, true); }); make.busShadow = M.shadow(new M.Mesh(), 1.4, 5.9, 0.42); make.zugShadow = M.shadow(new M.Mesh(), 1.8, 9.4, 0.4);
       make.carShadow = M.shadow(new M.Mesh(), 1.02, 2.4, 0.42); make.lkwShadow = M.shadow(new M.Mesh(), 1.35, 4.1, 0.42); make.manShadow = M.shadow(new M.Mesh(), 0.3, 0.3, 0.34);
@@ -138,6 +138,15 @@ const Life = (() => {
   let shops = [], plans = null, wires = null, clockAt = 0; const sparks = new Batch(), boom = new Batch();
   // Jahreszeit am Ort: [Schnee, Herbstlaub, Blüte], dazu das laufende Fest. Ändert sich das Bild, wird neu geschmückt.
   let year = [0, 0, 0], party = '', dress0 = '';
+  /** Rauch und Dampf aus Schornsteinen. Mit Filter kommt nur noch wenig heraus. */
+  let stacks = []; const tops = {}, topsOf = (k) => tops[k] || (tops[k] = (Buildings.LIST[k] && Buildings.LIST[k]().tops) || []);
+  function smoke() {
+    const t0 = performance.now() / 1000, c = local(map.getCenter()), R = 700 * 2 ** Math.max(0, 16.5 - zoom), w = E.weather([anchor.c.lng, anchor.c.lat], clock).wind, d = 1 - Sky.state.night * 0.62;
+    for (const s of stacks) {
+      if (Math.abs(s.x - c[0]) > R || Math.abs(s.y - c[1]) > R) continue; const run = s.b.my ? (s.b.my.on ? s.b.my.run || 0 : 0) : 0.6; if (run < 0.05) continue; const n = s.steam ? 7 : s.b.filter ? 4 : 9, g = s.steam || s.b.filter ? 0.96 : 0.56, col = s.steam || s.b.filter ? [g * d, g * d, g * d] : [g * d, 0.53 * d, 0.5 * d];
+      for (let i = 0; i < n; i++) { const t = (t0 / (s.steam ? 9 : 7) + i / n + s.x * 0.01) % 1, k = t * t, h = Math.sin(i * 2.4 + t * 3) * s.r * t; put(moving, 'puff').add(s.x + k * 16 * w + h, s.y + k * 6 * w + h * 0.5, s.z + t * (s.steam ? 13 : 17), i, s.r * (0.75 + t * (s.steam ? 1 : 1.7)) * Math.min(1, (1 - t) * 3.5, 0.3 + t * 6) * (0.5 + run * 0.5), 0, col); }
+    }
+  }
   function calendar() {
     if (!map) return; const c = map.getCenter(), pos = [c.lng, c.lat], now = clock + performance.now() - clockAt, C = E.calendar, l = C.leaves(pos, now); year = Sky.on ? [C.snow(pos, now), l.fall, l.bloom] : [0, 0, 0]; party = C.festival(now); const k = party + C.season(pos, now); if (k !== dress0) { dress0 = k; if (world) place(); } GameMap.paintYear(year);
   }
@@ -170,12 +179,13 @@ const Life = (() => {
   function place() {
     plates.length = 0; cozy = [];
     for (const k in statics) { statics[k].n = 0; statics[k].dirty = true; } const old = new Map(shops.map((s) => [s.b.id, s])); shops = []; if (!world || !anchor) return;
+    stacks = [];
     for (const b of world.buildings) {
       const p = local(b.pos); if (Math.abs(p[0]) > 4000 || Math.abs(p[1]) > 4000) continue;
       const c = hex(b.owner === E.NPC ? GameMap.KIND.gewerbe : colors[b.owner] || '#d93a26'), z = lift(b.pos), big = 1 + (b.level - 1) * 0.08, t = E.TYPES[b.type], was = old.get(b.id), base = { b, z, color: c, slots: was ? was.slots : [], pull: was && was.b.pos[0] === b.pos[0] && was.b.pos[1] === b.pos[1] ? was.pull : E.siteInfo(b.pos).demand * Math.sqrt(b.level) };
       if (b.type === 'eiswagen') { put(statics, 'eiswagen').add(p[0], p[1], z, Math.PI / 2, 1.25 * big, 0, c); shops.push(Object.assign(base, { door: [p[0], p[1] - 2.9 * big], open: true, out: [0, -1] })); if (logos[b.owner]) post(p[0] + 4 * big, p[1] - 2 * big, z, c, logos[b.owner], 1); }
       else {
-        if (!b.house && has(b.type)) { put(statics, Tower.model(b, clock)).add(p[0], p[1], z, 0, big, 0, c); if (logos[b.owner]) { const [hw, hd] = E.spaceOf(b.type, b.level); const k = hw > 20 ? 2 : hw > 8 ? 1.4 : 1; post(p[0] - hw + 1.2 * k, p[1] - hd + k, z, c, logos[b.owner], k); } }
+        if (!b.house && has(b.type)) { put(statics, Tower.model(b, clock)).add(p[0], p[1], z, 0, big, 0, c); if (b.on !== false) for (const s of topsOf(b.type)) stacks.push({ b, x: p[0] + s[0] * big, y: p[1] + s[1] * big, z: z + s[2] * big, r: s[3] * big, steam: s[4] }); if (logos[b.owner]) { const [hw, hd] = E.spaceOf(b.type, b.level); const k = hw > 20 ? 2 : hw > 8 ? 1.4 : 1; post(p[0] - hw + 1.2 * k, p[1] - hd + k, z, c, logos[b.owner], k); } }
         if ((t.sell || t.guests) && b.owner !== E.NPC) shops.push(Object.assign(base, t.mobile || !b.house && !E.needsHouse(t) ? { door: [p[0], p[1] - (t.mobile ? 3.4 : E.SPACE[b.type][1] * 0.9) * big], open: true, out: [0, -1] } : { door: null, open: false, at: p }));
       }
       if (b.roof && b.house) for (const q of roofSpots(b)) put(statics, 'roof' + b.roof).add(q[0], q[1], z + b.house.height + 0.8, q[2], 1, 0, c);
@@ -282,6 +292,7 @@ const Life = (() => {
     const L = []; for (const k in moving) moving[k].n = 0; blue.n = 0; blue.dirty = true; const near = zoom > 17.2, mx = sim.mid[0], my = sim.mid[1], c = local(map.getCenter()), kc = SCALE * clamp(1 + (16.4 - zoom) * 0.5, 1, 1.7), kp = clamp(1.05 + (18.3 - zoom) * 0.28, 1.05, 1.75), dark = [0, 0, 0], white = [1, 1, 1];
     Cargo.draw((x, y, z, yaw, color, logo) => { if (logo) { const s = Math.sin(yaw), o = Math.cos(yaw); for (const e of [-1, 1]) { const a = e * 1.29, b = -1.15; L.push([x + (a * o - b * s) * kc, y + (a * s + b * o) * kc, z + 2.52 * kc, o * e, s * e, 0.7 * kc, color, logo, 0]); } } const close = near && (x - c[0]) ** 2 + (y - c[1]) ** 2 < 20000; put(moving, close ? 'clkw' : 'dlkw').add(x, y, z, yaw, kc, 0, color); put(moving, 'lkwShadow').add(x, y, z, yaw, kc, 0, dark); if (Sky.state.night > 0.05) put(moving, 'beamLight').add(x, y, z, yaw, kc * 1.25, 0, dark); }, (x, y, z, yaw, phase, color, i) => { put(moving, 'p' + (i ? 3 : 0)).add(x, y, z, yaw, kp * 1.05, phase % TAU, color, LEGS[0]); put(moving, 'manShadow').add(x, y, z, 0, kp, 0, dark); }, (x, y, z, yaw) => put(moving, 'crate').add(x, y, z, yaw, 1, 0, white)); Decals.set('lkw', L);
     for (const o of sim.cars) { if (o.job) continue; const close = near && (o.x - c[0]) ** 2 + (o.y - c[1]) ** 2 < 12000; put(moving, (close ? 'c' : 'd') + o.kind).add(o.x, o.y, o.z, o.yaw, kc, 0, o.paint); put(moving, o.bus ? 'busShadow' : o.big ? 'lkwShadow' : 'carShadow').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); if (o.call) { const [by, bz, bx] = BLUE[o.kind], e = Math.floor(performance.now() / 130 + o.L) % 4, s = Math.sin(o.yaw), q = Math.cos(o.yaw), x = e < 2 ? -bx : bx; if (e % 2 === 0) blue.add(o.x + (x * q - by * s) * kc, o.y + (x * s + by * q) * kc, o.z + bz * kc, 0, 2.6 * clamp(1 + (17 - zoom) * 0.4, 1, 2.6), 0, [0.25, 0.5, 1]); } if (Sky.state.night > 0.05) put(moving, 'beamLight').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); }
+    if (stacks.length && zoom > 14.6) smoke();
     City.draw((head, x, y, z, yaw) => { const g = hilly() ? height(x, y) : 0; put(moving, head ? 'zugkopf' : 'zugwagen').add(x, y, z + g, yaw, 1, 0, white); if (z < 1) put(moving, 'zugShadow').add(x, y, g + 0.25, yaw, 1, 0, dark); });
     for (const f of fields) for (const t0 of f.b.fleet) {          // Flugzeuge rollen, starten und landen am Flughafen
       const q = Fleet.pose(f.b, t0, clock + performance.now() - clockAt); if (!q) continue; if (!meshes.plane) ready('plane', Fleet.plane()); const x = f.p[0] + q[0] * f.k, y = f.p[1] + q[1] * f.k; put(moving, 'plane').add(x, y, f.z + q[2] * f.k, q[3], f.k, 0, f.c); if (q[2] < 60) put(moving, 'lkwShadow').add(x, y, f.z + 0.2, q[3], 4 * f.k, 0, dark);

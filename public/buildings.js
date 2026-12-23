@@ -28,7 +28,7 @@ const Buildings = (() => {
   /** Gestreifte Markise über der Vorderseite. */
   function awning(m, x, y, z, w, out, color) { const n = Math.max(4, Math.round(w / 0.7)), k = w / n, R = out * 1.05; for (let i = 0; i < n; i++) { const c = hex(i % 2 ? '#ffffff' : color || 'T'), X = [x - w / 2 + i * k, x - w / 2 + (i + 1) * k]; for (let j = 0; j < 5; j++) { const p = (q) => { const a = q / 5 * 1.15; return [y - Math.sin(a) * R, z - (1 - Math.cos(a)) * R, -Math.sin(a), Math.cos(a)]; }, a = p(j), b = p(j + 1); m.quad([X[0], a[0], a[1]], [X[1], a[0], a[1]], [X[1], b[0], b[1]], [X[0], b[0], b[1]], [0, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2], c); } m.cyl('y', (X[0] + X[1]) / 2, y - Math.sin(1.15) * R - 0.03, z - (1 - Math.cos(1.15)) * R, k / 2, k / 2, 0.06, i % 2 ? '#ffffff' : color || 'T', 10); } return m; }
   const silo = (m, x, y, r, h, color, top) => { m.cyl('z', x, y, 0, r, r, h, color, 20).ball(x, y, h, r, top || color, 20, 0.55); for (let i = 1; i < 4; i++) m.cyl('z', x, y, h * i / 4, r + 0.05, r + 0.05, 0.14, METAL, 20); return m; };
-  const chimney = (m, x, y, h, r) => { m.cyl('z', x, y, 0, r * 1.35, r, h, '#c9705a', 18).cyl('z', x, y, h - 4, r * 1.1, r * 1.06, 1.4, '#ffffff', 18).cyl('z', x, y, h - 1, r * 1.12, r * 1.12, 1.1, '#ffffff', 18).cyl('z', x, y, h + 0.1, r * 0.8, r * 0.8, 0.05, DARK, 18); return m; };
+  const chimney = (m, x, y, h, r) => { (m.tops = m.tops || []).push([x, y, h, r]); m.cyl('z', x, y, 0, r * 1.35, r, h, '#c9705a', 18).cyl('z', x, y, h - 4, r * 1.1, r * 1.06, 1.4, '#ffffff', 18).cyl('z', x, y, h - 1, r * 1.12, r * 1.12, 1.1, '#ffffff', 18).cyl('z', x, y, h + 0.1, r * 0.8, r * 0.8, 0.05, DARK, 18); return m; };
   /** Setzt ein fertiges Modell hinein. paint färbt alles um, was sonst Firmenfarbe hätte. */
   function put(m, other, x, y, z, yaw, paint) { const s = Math.sin(yaw || 0), c = Math.cos(yaw || 0), v = other.v, q = paint && hex(paint); for (let i = 0; i < v.length; i += 10) { const k = q && v[i + 6] === -1 ? q : [v[i + 6], v[i + 7], v[i + 8]]; m.v.push(v[i] * c - v[i + 1] * s + x, v[i] * s + v[i + 1] * c + y, v[i + 2] + z, v[i + 3] * c - v[i + 4] * s, v[i + 3] * s + v[i + 4] * c, v[i + 5], k[0], k[1], k[2], 0); } return m; }
   const parked = (m, x, y, yaw, kind, paint) => put(m, kind ? Models.car(kind, true) : lorry(true), x, y, 0.18, yaw, paint);
@@ -129,5 +129,5 @@ const Buildings = (() => {
     if (sizes[k] || !LIST[k]) return sizes[k] || [3, 3];
     const v = LIST[k]().v; let w = 0, d = 0; for (let i = 0; i < v.length; i += 10) { w = Math.max(w, Math.abs(v[i])); d = Math.max(d, Math.abs(v[i + 1])); } return sizes[k] = [w, d];
   }
-  return { LIST, half, put, round, gable, pane };
+  return { LIST, half, put, round, gable, pane, chimney };
 })();

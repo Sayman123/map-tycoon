@@ -138,6 +138,7 @@
     for (const [x, y, w, d] of [[0, 39, 74, 13], [39, 4, 13, 50], [-39, 4, 13, 50], [26, -39, 32, 13], [-26, -39, 32, 13]]) { round(m, x, y, 0.15, w, d, 0.5, 1.5, '#ffffff', 0.05); round(m, x, y, 0.6, w - 1.4, d - 1.4, 0.1, 1.2, WATER, 0.01); const n = Math.floor(Math.max(w, d) / 8); for (let i = 0; i < n; i++) { const t = (i - (n - 1) / 2) * 8, X = x + (w > d ? t : 0), Y = y + (w > d ? 0 : t); m.cyl('z', X, Y, 0.7, 0.35, 0.08, 4 + (i % 2) * 2, '#d8f1f8', 8).ball(X, Y, 4.9 + (i % 2) * 2, 0.55, '#e9f8fc', 8); } }
     pyr(0, 2, 29, 40, 11, true); for (const [x, y] of [[-39, 39], [39, 39]]) pyr(x, y, 5.4, 7.5, 4); for (const [x, y] of [[-39, -28], [39, -28]]) pyr(x, y, 4.6, 6.4, 4); round(m, 0, -31, 0.2, 13, 9, 6, 0.6, '#ffffff', 0.1); round(m, 0, -31, 6, 13.8, 9.8, 0.7, 0.8, 'T', 0.08); for (let i = 0; i < 3; i++) pane(m, 0, -4 + i * 4, -35.5, 0.3, 3, 4.6, '#dfe6e8'); m.box(0, -44, 0.24, 6, 16, 0.03, 'T'); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { lampPost(m, s * 5, -38 - i * 3.6, 4.4); if (i < 3) { palm(m, s * (49), -20 + i * 20, 1.6); flag(m, s * (13 + i * 9), -48.5, 12, i % 2 ? '#ffffff' : 'T'); } } return m;
   }
+  Object.assign(Buildings, { strut, lathe });
   const once = (f) => { let v; return () => v || (v = f()); };
   for (const [k, f] of Object.entries({ restaurant, kino, hotel, tankstelle, autohaus, freizeitpark, stadion, riesenrad, opernhaus, statue, himmelsturm, glaspyramide })) Buildings.LIST[k] = once(f);
 })();
