@@ -1,11 +1,11 @@
 {
-  "version": "0.22.0",
-  "file": "game-0.22.0.json.gz",
-  "size": 1775499,
-  "sha256": "2d28d03ecc30331a0d55ed2e79fcbf6fc9a238bb9c911aae7c1b05179cd783f5",
+  "version": "0.23.0",
+  "file": "game-0.23.0.json.gz",
+  "size": 1779044,
+  "sha256": "a47db183c9fb0754f024e1edf1c9a9ced8c2cc0f6f39a567f81dfb07ea4d3b2b",
   "notes": [
-    "Hochhäuser: Wohnturm und Büroturm wachsen Etage für Etage, mit Kran und Bauarbeitern",
-    "Mietshäuser renovieren und aufstocken, rundherum steht dann ein Gerüst",
-    "Mieter ziehen in große Häuser schneller ein"
+    "Kundentypen: Schüler, Familien und Reiche wohnen verschieden verteilt und kaufen verschieden ein",
+    "Beim Bauen und Kaufen siehst du, wer dort wohnt und ob dein Laden dazu passt",
+    "Schulen, Parks und Hochhäuser verändern, wer in ein Viertel zieht"
   ]
 }

@@ -354,3 +354,8 @@ test('Immobilien: renovieren, aufstocken und Hochhaus bauen', () => {
   ok(E.command(w, a, 'raise', { id })); run(w, 3); assert.ok(b.homes >= n0 + 2); assert.equal(b.house.height, h0 + 6); for (let i = 0; i < 2; i++) { ok(E.command(w, a, 'raise', { id })); run(w, 3); } no(E.command(w, a, 'raise', { id }), /Höher/);
   const t = w.buildings[ok(E.command(w, a, 'build', { type: 'wohnturm', pos: [13.6, 52.6] })).id]; assert.equal(t.homes, 0); run(w, 2); const s = S.storeys(t, w.now); assert.ok(s.up > 2 && s.up < 12 && s.raw > 0); run(w, 3); assert.ok(!t.work); assert.equal(t.homes, 48); run(w, 12); assert.ok(t.tenants > 40, 'Mieter ' + t.tenants); ok(E.command(w, a, 'upgrade', { id: t.id })); assert.equal(t.homes, 48); run(w, 5); assert.equal(t.homes, 80); JSON.stringify(E.view(w, a));
 });
+test('Kundentypen: Mischung, Vorlieben und Preise', () => {
+  const F = E.folk, near = (d) => [BERLIN[0] + d, BERLIN[1]]; let lo = 1, hi = 0; for (let i = 0; i < 60; i++) { const m = F.mix([], near(i * 0.01)); assert.ok(Math.abs(m[0] + m[1] + m[2] - 1) < 1e-9); lo = Math.min(lo, m[0]); hi = Math.max(hi, m[0]); } assert.ok(hi - lo > 0.2, 'Viertel unterscheiden sich');
+  const m0 = F.mix([], BERLIN), m1 = F.mix([{ type: 'schule', pos: near(0.002) }], BERLIN); assert.ok(m1[0] > m0[0] + 0.1, 'Schule zieht Schüler an'); const S = [0.8, 0.1, 0.1], R = [0.1, 0.1, 0.8];
+  assert.ok(F.taste(S, 'sneaker', 1) > F.taste(R, 'sneaker', 1)); assert.ok(F.taste(R, 'moebel', 1) > F.taste(S, 'moebel', 1) * 2); assert.ok(F.taste(R, 'eis', 1.5) > F.taste(R, 'eis', 1)); assert.ok(F.taste(S, 'eis', 1.5) < F.taste(S, 'eis', 1)); assert.ok(F.fit(S, 'eiswagen') > 1.2); assert.equal(F.fit(S, 'mine'), 0);
+});

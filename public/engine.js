@@ -2,9 +2,9 @@
    Dieselbe Datei läuft im Server (Mehrspieler) und im Browser (Solo).
    Alle Mengen gelten pro echter Minute. Ein Spieltag dauert 10 Minuten. */
 (function (root, factory) {
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./geodata.js'), require('./concern.js'), require('./affairs.js'), require('./travel.js'), require('./people.js'), require('./leisure.js'), require('./calendar.js'), require('./stocks.js'), require('./ledger.js'), require('./decor.js'), require('./nature.js'), require('./badges.js'), require('./motor.js'), require('./webshop.js'), require('./clients.js'), require('./estate.js'));
-  else root.Engine = factory(root.GEO, root.Concern, root.Affairs, root.Travel, root.People, root.Leisure, root.Calendar, root.Stocks, root.Ledger, root.Decor, root.Nature, root.Badges, root.Motor, root.Webshop, root.Clients, root.Estate);
-})(typeof self !== 'undefined' ? self : this, function (GEO, Concern, Affairs, Travel, People, Leisure, Calendar, Stocks, Ledger, Decor, Nature, Badges, Motor, Webshop, Clients, Estate) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./geodata.js'), require('./concern.js'), require('./affairs.js'), require('./travel.js'), require('./people.js'), require('./leisure.js'), require('./calendar.js'), require('./stocks.js'), require('./ledger.js'), require('./decor.js'), require('./nature.js'), require('./badges.js'), require('./motor.js'), require('./webshop.js'), require('./clients.js'), require('./estate.js'), require('./folk.js'));
+  else root.Engine = factory(root.GEO, root.Concern, root.Affairs, root.Travel, root.People, root.Leisure, root.Calendar, root.Stocks, root.Ledger, root.Decor, root.Nature, root.Badges, root.Motor, root.Webshop, root.Clients, root.Estate, root.Folk);
+})(typeof self !== 'undefined' ? self : this, function (GEO, Concern, Affairs, Travel, People, Leisure, Calendar, Stocks, Ledger, Decor, Nature, Badges, Motor, Webshop, Clients, Estate, Folk) {
   'use strict';
 
   const DAY_MS = 10 * 60 * 1000;
@@ -678,7 +678,7 @@
         }
         if (t.sell && pw > 0) {
           let empty = 0, n = 0, post = null;
-          const wish = (g) => t.sell[g] * b.demand * pull * N.wanted(p, g) * (boost[g] || 1) * pw * Math.pow(b.price, -2.2) * share(b, t.web ? 'web' : g) * m * (t.web ? O.ship(b).want * O.trust(b) : 1);
+          const wish = (g) => t.sell[g] * b.demand * pull * N.wanted(p, g) * (boost[g] || 1) * pw * Math.pow(b.price, -2.2) * share(b, t.web ? 'web' : g) * m * (t.web ? O.ship(b).want * O.trust(b) : 1) * Q.like(w, b, g);
           if (t.web) { const want = {}; for (const g in t.sell) want[g] = Math.min(b.stock[g] || 0, wish(g)); post = O.serve(p, b, want, m); }
           for (const g in t.sell) {
             n++;
@@ -691,10 +691,10 @@
         }
         if (b.roof) { const sum = roofOutput(b, now) * m * sellPrice(b, 'strom', now); b.revNow += sum; p.utility += sum; }
         if (t.charge) {
-          const want = t.charge * b.demand * pull * pw * Math.pow(b.price, -2.2) * share(b, 'laden') * m, q = want - drawPower(w, p, b, want);
+          const want = t.charge * b.demand * pull * pw * Math.pow(b.price, -2.2) * share(b, 'laden') * Q.like(w, b, 'laden') * m, q = want - drawPower(w, p, b, want);
           b.revNow += q * localPrice('strom', b, now) * CHARGE * b.price; p.utility += q; if (q < want * 0.5) b.why = 'Kein Geld für Strom.';
         }
-        if (t.guests) { if (pw > 0) L.serve(w, p, b, m, pw, pull * (boost[t.guests.kind] || 1), t.once ? 1 : share(b, t.guests.kind)); else b.crowd = 0; }
+        if (t.guests) { if (pw > 0) L.serve(w, p, b, m, pw, pull * (boost[t.guests.kind] || 1) * Q.like(w, b, t.guests.kind), t.once ? 1 : share(b, t.guests.kind)); else b.crowd = 0; }
         if (pw <= 0) b.why = 'Ohne Personal steht hier alles still. Stell jemanden ein.';
         p.cash += b.revNow; p.earned += b.revNow; D.earn(p, b, b.revNow);
         const upkeep = Math.min(p.cash, b.base * b.level * 0.0015 * m);
@@ -800,6 +800,7 @@
   const V = Motor({ clamp, hash, owned, fail, pay, id, note, eur, personName, RANKS: X.RANKS, earn: (...a) => D.earn(...a), spend: (...a) => D.spend(...a) });
   const O = Webshop({ TYPES, clamp, staffFactor, fail, pay, mine });
   const C = Clients({ TYPES, GOODS, clamp, distKm, owned, id, fail, note, eur, has, capacity, handles, place, ship, V, runs: (b) => N.runs(b), earn: (...a) => D.earn(...a), spend: (...a) => D.spend(...a) });
+  const Q = Folk({ TYPES, clamp, hash, distKm, worth: (t, g) => (t.sell && GOODS[g] ? t.sell[g] * GOODS[g].price : 1) });
   const S = Estate({ TYPES, clamp, fail, pay, mine, note });
   const D = Ledger({ TYPES, DAY_MS, owned, netWorth });
   const M = Stocks({ income: (p, sum) => D.earn(p, null, sum, 'boerse'), RIVALS: X.RIVALS, RANKS: X.RANKS, clamp, owned, value, note, eur, fail, pay, int, swallow: X.swallow });
@@ -1124,5 +1125,5 @@
     return v;
   }
 
-  return { estate: S, away, clients: C, webshop: O, motor: V, nature: U, badges: A.LIST, decor: G, ledger: D, crew: N, leisure: L, calendar: Calendar, stocks: M, needsHouse, RANKS: X.RANKS, LOGOS: X.LOGOS, ADS: X.ADS, RIVALS: X.RIVALS, rankFor: X.rankFor, allowed: X.allowed, isRival: X.isRival, EVENTS: Y.EVENTS, eventHere: Y.here, repairCost: Y.repairCost, startEvent: Y.start, LINES: Z.LINES, targets: Z.targets, routePlan: Z.plan, routePhase: Z.phase, townKey: Z.key, NEEDS: Z.NEEDS, checkSite: Z.check, setFronts, eventFronts: Y.fronts, SPACE, spaceOf, plots, covers, taken, unitWhy, metresTo, sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
+  return { folk: Q, estate: S, away, clients: C, webshop: O, motor: V, nature: U, badges: A.LIST, decor: G, ledger: D, crew: N, leisure: L, calendar: Calendar, stocks: M, needsHouse, RANKS: X.RANKS, LOGOS: X.LOGOS, ADS: X.ADS, RIVALS: X.RIVALS, rankFor: X.rankFor, allowed: X.allowed, isRival: X.isRival, EVENTS: Y.EVENTS, eventHere: Y.here, repairCost: Y.repairCost, startEvent: Y.start, LINES: Z.LINES, targets: Z.targets, routePlan: Z.plan, routePhase: Z.phase, townKey: Z.key, NEEDS: Z.NEEDS, checkSite: Z.check, setFronts, eventFronts: Y.fronts, SPACE, spaceOf, plots, covers, taken, unitWhy, metresTo, sunHeight, weather, cloudAt, ROOF, roofPanels, roofCost, roofOutput, CHARGE, DEPOTS, depotsNear, needsGoods, missing, quote, freeTruck, cargo, UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, MAST, mastCost, mastLine, wired, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
 });
