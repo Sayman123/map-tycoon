@@ -1,11 +1,14 @@
 {
-  "version": "0.5.0",
-  "file": "game-0.5.0.json.gz",
-  "size": 1454500,
-  "sha256": "494312c8dce73e41be7ebb519ffc8cb18b27d28591a059a9088ec259e523a4b6",
+  "version": "0.6.0",
+  "file": "game-0.6.0.json.gz",
+  "size": 1487554,
+  "sha256": "23f02dd7987c6395eecdd8e387fc58701b9342e141ce26d6f795f92e763431b4",
   "notes": [
-    "Solar und Wind lassen sich jetzt aufstellen: im Baumenü unter Strom",
-    "Je drei Stufen mit eigenen 3D-Modellen, alte Anlagen aufrüstbar",
-    "Sonnenfolger drehen sich mit der Sonne"
+    "Läden bestellen mit einem Knopf bei drei Großlagern, der LKW fährt sichtbar zu dir",
+    "Eigene LKW kaufen oder für die Lieferung mieten",
+    "Alle Gebäude mit neuen, schöneren Modellen, auch als Bilder im Baumenü",
+    "Autos und Leute bleiben nach dem Raus- und Reinzoomen dieselben",
+    "Fußgänger bleiben auf dem Gehweg und warten auf Autos",
+    "Sonnenfolger drehen sich jetzt wirklich zur Sonne"
   ]
 }

@@ -59,7 +59,10 @@ const Life = (() => {
   function sharp() { const r = Math.min(devicePixelRatio || 1, LEVELS[level].dpr); if (Math.abs(map.getPixelRatio() - r) > 0.01) map.setPixelRatio(r); }
 
   const WIND = Object.keys(E.UNITS).filter((k) => E.UNITS[k].kind === 'wind');
-  const active = () => anchor && map.getZoom() >= MINZ && ((on && map.getZoom() >= CARZ) || WIND.some((k) => statics[k] && statics[k].n));
+  const active = () => anchor && Cargo.busy() ||
+    anchor && map.getZoom() >= MINZ && ((on && map.getZoom() >= CARZ) || WIND.some((k) => statics[k] && statics[k].n));
+  /** Große Gebäude werden erst gebaut, wenn das erste davon auf der Karte steht. */
+  const ready = (k, m) => meshes[k] || (m = m || Buildings.LIST[k](), meshes[k] = mesh(m.v, m.pivot, m.speed));
   const layer = {
     id: 'life', type: 'custom', renderingMode: '3d',
     onAdd(m, g) {
@@ -68,21 +71,22 @@ const Life = (() => {
       ['p', 'n', 'c', 'part', 'a', 'b', 't', 'u'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog);
       loc = { m: gl.getUniformLocation(prog, 'm'), pivot: gl.getUniformLocation(prog, 'pivot'), spin: gl.getUniformLocation(prog, 'spin') };
       const M = Models, make = { eiswagen: M.iceTruck(), stromspeicher: M.storage(), brunnen: M.well(), front: M.front() };
+      make.depot = M.depot(); make.clkw = M.lorry(); make.dlkw = M.lorry(true);
       for (const k in M.UNITS) make[k] = M.UNITS[k]();
       M.CARS.forEach((k) => { make['c' + k] = M.car(k); make['d' + k] = M.car(k, true); }); M.PEOPLE.forEach((o, i) => { make['p' + i] = M.person(o); make['q' + i] = M.person(o, true); });
-      make.carShadow = M.shadow(new M.Mesh(), 1.02, 2.4, 0.42); make.manShadow = M.shadow(new M.Mesh(), 0.3, 0.3, 0.34);
-      for (const k in make) meshes[k] = mesh(make[k].v, make[k].pivot, make[k].speed);
+      make.carShadow = M.shadow(new M.Mesh(), 1.02, 2.4, 0.42); make.lkwShadow = M.shadow(new M.Mesh(), 1.35, 4.1, 0.42); make.manShadow = M.shadow(new M.Mesh(), 0.3, 0.3, 0.34);
+      for (const k in make) ready(k, make[k]);
     },
     render(g, args) {
       zoom = map.getZoom(); if (!anchor || zoom < MINZ) return;
       const now = performance.now(), ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; spin = (spin + dt * 1.3) % (TAU * 10);
-      const live = on && zoom >= CARZ; if (live) { pace(ms); try { step(dt); } catch (e) { console.warn('Verkehr neu gestartet:', e); sim = new Traffic.Sim(); sig = ''; full = false; } collect(); }
+      const live = on && zoom >= CARZ; Cargo.step(dt, live); if (live) { pace(ms); try { step(dt); } catch (e) { console.warn('Verkehr neu gestartet:', e); sim = new Traffic.Sim(); sig = ''; full = false; } collect(); }
       if (now - turned > 1000) follow();
       const M = args.defaultProjectionData.mainMatrix, [ax, ay] = anchor.m, m = new Float32Array(16);
       for (let r = 0; r < 4; r++) { m[r] = M[r] * unit; m[4 + r] = -M[4 + r] * unit; m[8 + r] = M[8 + r] * unit; m[12 + r] = M[r] * ax + M[4 + r] * ay + M[12 + r]; }
       g.useProgram(prog); g.uniformMatrix4fv(loc.m, false, m); g.disable(g.CULL_FACE);
-      if (live && zoom > 15.4) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); if (marks && marks.count) draw(marks, marks.one); for (const k of ['carShadow', 'manShadow']) if (moving[k]) draw(meshes[k], moving[k]); g.depthMask(true); }
-      g.disable(g.BLEND); for (const k in statics) draw(meshes[k], statics[k]);
+      if (live && zoom > 15.4) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); if (marks && marks.count) draw(marks, marks.one); for (const k of ['carShadow', 'lkwShadow', 'manShadow']) if (moving[k]) draw(meshes[k], moving[k]); g.depthMask(true); }
+      g.disable(g.BLEND); for (const k in statics) if (statics[k].n) draw(ready(k), statics[k]); if (ghosts && ghosts.n) draw(ready(ghosts.k), ghosts);
       if (live) for (const k in moving) if (!k.endsWith('Shadow')) draw(meshes[k], moving[k]);
       g.bindVertexArray(null); g.enable(g.BLEND); if (active()) map.triggerRepaint();
     },
@@ -90,27 +94,43 @@ const Life = (() => {
 
   // ---------- Ort und Welt ----------
   const local = (p) => { const q = maplibregl.MercatorCoordinate.fromLngLat(p); return [(q.x - anchor.m[0]) / unit, -(q.y - anchor.m[1]) / unit]; };
-  function setAnchor(c) { const q = maplibregl.MercatorCoordinate.fromLngLat(c); anchor = { c, m: [q.x, q.y] }; unit = q.meterInMercatorCoordinateUnits(); sim = new Traffic.Sim(); sig = ''; full = false; place(); }
+  function setAnchor(c) {
+    const q = maplibregl.MercatorCoordinate.fromLngLat(c), old = anchor && { m: anchor.m, unit, sim }; anchor = { c, m: [q.x, q.y] }; unit = q.meterInMercatorCoordinateUnits(); sim = new Traffic.Sim(); sig = ''; full = false;
+    if (old) {                       // Autos und Leute von eben behalten ihren Platz auf der Erde
+      const k = old.unit / unit, mx = (old.m[0] - anchor.m[0]) / unit, my = -(old.m[1] - anchor.m[1]) / unit, past = old.sim.past, go = (o) => { for (const [a, b] of [['x', 'y'], ['fx', 'fy'], ['rx', 'ry']]) if (o[a] !== undefined) { o[a] = o[a] * k + mx; o[b] = o[b] * k + my; } return Math.hypot(o.x, o.y) < 9000; };
+      sim.past = { cars: past.cars.concat(old.sim.cars.filter((c) => !c.job)).filter(go), walkers: past.walkers.concat(old.sim.walkers.filter((w) => !w.hidden && !w.free)).filter(go) };
+    }
+    Cargo.moved(); place();
+  }
   const hilly = () => map.getTerrain && map.getTerrain(), lift = (p) => (hilly() ? map.queryTerrainElevation(p) || 0 : 0);
   const height = (x, y) => map.queryTerrainElevation(new maplibregl.MercatorCoordinate(anchor.m[0] + x * unit, anchor.m[1] - y * unit).toLngLat()) || 0;
-  let shops = [];
+  let shops = [], ghosts = null;
+  const has = (t) => !!meshes[t] || !!Buildings.LIST[t];
+  /** Zeigt beim Platzieren das Gebäude schon an seinem Platz. o = null räumt es wieder weg. */
+  function ghost(o) {
+    ghosts = null; if (o && anchor && has(o.type)) { const p = local(o.pos), van = o.type === 'eiswagen'; ghosts = new Batch(); ghosts.k = o.type; ghosts.add(p[0], p[1], lift(o.pos), van ? Math.PI / 2 : 0, van ? 1.25 : 1, 0, hex(o.color)); }
+    if (map) map.triggerRepaint();
+  }
   function place() {
     for (const k in statics) { statics[k].n = 0; statics[k].dirty = true; } const old = new Map(shops.map((s) => [s.b.id, s])); shops = []; if (!world || !anchor) return;
     for (const b of world.buildings) {
       const p = local(b.pos); if (Math.abs(p[0]) > 4000 || Math.abs(p[1]) > 4000) continue;
       const c = hex(b.owner === E.NPC ? GameMap.KIND.gewerbe : colors[b.owner] || '#d93a26'), z = lift(b.pos), big = 1 + (b.level - 1) * 0.08, t = E.TYPES[b.type], was = old.get(b.id), base = { b, z, color: c, slots: was ? was.slots : [], pull: was && was.b.pos[0] === b.pos[0] && was.b.pos[1] === b.pos[1] ? was.pull : E.siteInfo(b.pos).demand * Math.sqrt(b.level) };
       if (b.type === 'eiswagen') { put(statics, 'eiswagen').add(p[0], p[1], z, Math.PI / 2, 1.25 * big, 0, c); shops.push(Object.assign(base, { door: [p[0], p[1] - 2.9 * big], open: true, out: [0, -1] })); }
-      else if (meshes[b.type]) put(statics, b.type).add(p[0], p[1], z, 0, big, 0, c);
-      else if (t.sell && b.owner !== E.NPC) shops.push(Object.assign(base, { door: null, open: !!t.mobile, at: p }));
+      else {
+        if (!b.house && has(b.type)) put(statics, b.type).add(p[0], p[1], z, 0, big, 0, c);
+        if (t.sell && b.owner !== E.NPC) shops.push(Object.assign(base, t.mobile ? { door: [p[0], p[1] - 3.4 * big], open: true, out: [0, -1] } : { door: null, open: false, at: p }));
+      }
       for (const u of b.units || []) { const q = local([u[1], u[2]]), zz = lift([u[1], u[2]]); put(statics, u[0]).add(q[0], q[1], zz, E.UNITS[u[0]].kind === 'solar' && b.pos[1] < 0 ? Math.PI : 0, 1, u[1] * 5e4 % 6, c); }
     }
+    for (const d of world.depots || []) if (d.set) { const p = local(d.pos); if (Math.abs(p[0]) < 4000 && Math.abs(p[1]) < 4000) put(statics, 'depot').add(p[0], p[1], lift(d.pos), d.yaw, d.k, 0, hex(E.DEPOTS[d.n].color)); }
     follow(); if (sim.foot) doors(); if (map) map.triggerRepaint();
   }
   /** Sonnenfolger zeigen von Osten nach Westen immer zur Sonne, nachts nach vorn. */
   let clock = Date.now(), turned = 0;
   function follow() {
     const s = statics.solar3; turned = performance.now(); if (!s || !s.n) return;
-    const h = (((clock % E.DAY_MS) / E.DAY_MS * 24 + anchor.c[0] / 15 + 24) % 24 - 12) / 12 * Math.PI, a = E.sunAt(anchor.c, clock) > 0 ? Math.max(-1.3, Math.min(1.3, h)) : 0, yaw = anchor.c[1] < 0 ? Math.PI + a : -a;
+    const lng = anchor.c.lng, lat = anchor.c.lat, h = (((clock % E.DAY_MS) / E.DAY_MS * 24 + lng / 15 + 24) % 24 - 12) / 12 * Math.PI, a = E.sunAt([lng, lat], clock) > 0 ? Math.max(-1.3, Math.min(1.3, h)) : 0, yaw = lat < 0 ? Math.PI + a : -a;
     for (let i = 0; i < s.n; i++) s.d[i * STRIDE + 3] = yaw; s.dirty = true;
   }
   function setWorld(w, id) { world = w; my = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; }); place(); }
@@ -129,16 +149,9 @@ const Life = (() => {
     return out;
   }
   function roads() {
-    const lines = [], mid = local(map.getCenter()), c = map.getContainer(), R = clamp(Math.hypot(c.clientWidth, c.clientHeight) * 0.55 * 78271.5 * Math.cos(map.getCenter().lat * Math.PI / 180) / 2 ** map.getZoom(), 420, 850);
-    for (const f of map.querySourceFeatures('osm', { sourceLayer: 'transportation' })) {
-      const P = f.properties; let k = P.class; if (P.brunnel === 'tunnel' || /^(platform|steps|corridor|cycleway)$/.test(P.subclass)) continue; if (k === 'path' && P.subclass === 'pedestrian') k = 'pedestrian'; if (!Traffic.ROADS[k]) continue;
-      let box = null; if (f._z !== undefined) { const n = 2 ** f._z, q = (x, y) => [(x / n - anchor.m[0]) / unit, -(y / n - anchor.m[1]) / unit], a = q(f._x, f._y + 1), b = q(f._x + 1, f._y); box = [a[0], a[1], b[0], b[1]]; if (mid[0] < a[0] - R || mid[0] > b[0] + R || mid[1] < a[1] - R || mid[1] > b[1] + R) continue; }
-      const g = f.geometry; for (const l of g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : []) {
-        const all = l.map(local); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of all) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } if (x0 > mid[0] + R || x1 < mid[0] - R || y0 > mid[1] + R || y1 < mid[1] - R) continue;
-        for (const pts of box ? clip(all, ...box) : [all]) if (pts.length > 1) lines.push({ pts, cls: k, oneway: P.oneway || 0, level: (P.brunnel || '') + (P.layer || 0) });
-      }
-    }
-    if (Math.hypot(mid[0] - sim.mid[0], mid[1] - sim.mid[1]) > R * 0.6) full = false; if (!sim.setRoads(lines, mid, R)) full = false; paintMarks(); doors();
+    const mid = local(map.getCenter()), c = map.getContainer(), R = clamp(Math.hypot(c.clientWidth, c.clientHeight) * 0.55 * 78271.5 * Math.cos(map.getCenter().lat * Math.PI / 180) / 2 ** map.getZoom(), 420, 850);
+    const o = map.getCenter(), lines = Cargo.roads([o.lng, o.lat], R); if (!lines) { sig = ''; return; }
+    if (Math.hypot(mid[0] - sim.mid[0], mid[1] - sim.mid[1]) > R * 0.6) full = false; if (!sim.setRoads(lines, mid, R, Cargo.edge)) full = false; paintMarks(); doors();
   }
   function paintMarks() {
     const v = [], c = hex('#ffffff'); for (const [x, y, dx, dy, half] of Traffic.zebras(sim.foot)) for (let o = -half + 0.45; o < half - 0.2; o += 0.95) { const p = (a, b) => [x + dx * a + dy * (o + b), y + dy * a - dx * (o + b), 0.012]; for (const q of [p(-1.3, -0.24), p(1.3, -0.24), p(1.3, 0.24), p(-1.3, -0.24), p(1.3, 0.24), p(-1.3, 0.24)]) v.push(...q, 0, 0, 1, ...c, 0); }
@@ -166,7 +179,8 @@ const Life = (() => {
   const vehicle = () => { const r = Math.random(), kind = r < 0.32 ? 'limousine' : r < 0.62 ? 'kompakt' : r < 0.82 ? 'suv' : r < 0.94 ? 'transporter' : 'taxi'; return { kind, L: LONG[kind] * SCALE, paint: kind === 'transporter' && Math.random() < 0.6 ? PAINT[0] : any(PAINT), z: 0 }; };
   function collect() {
     for (const k in moving) moving[k].n = 0; const near = zoom > 17.2, mx = sim.mid[0], my = sim.mid[1], c = local(map.getCenter()), kc = SCALE * clamp(1 + (16.4 - zoom) * 0.5, 1, 1.7), kp = clamp(1.05 + (18.3 - zoom) * 0.28, 1.05, 1.75), dark = [0, 0, 0];
-    for (const o of sim.cars) { const close = near && (o.x - c[0]) ** 2 + (o.y - c[1]) ** 2 < 12000; put(moving, (close ? 'c' : 'd') + o.kind).add(o.x, o.y, o.z, o.yaw, kc, 0, o.paint); put(moving, 'carShadow').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); }
+    Cargo.draw((x, y, z, yaw, color) => { const close = near && (x - c[0]) ** 2 + (y - c[1]) ** 2 < 20000; put(moving, close ? 'clkw' : 'dlkw').add(x, y, z, yaw, kc, 0, color); put(moving, 'lkwShadow').add(x, y, z, yaw, kc, 0, dark); });
+    for (const o of sim.cars) { if (o.job) continue; const close = near && (o.x - c[0]) ** 2 + (o.y - c[1]) ** 2 < 12000; put(moving, (close ? 'c' : 'd') + o.kind).add(o.x, o.y, o.z, o.yaw, kc, 0, o.paint); put(moving, 'carShadow').add(o.x, o.y, o.z, o.yaw, kc, 0, dark); }
     if (zoom >= PEOPLEZ) for (const w of sim.walkers) if (!w.hidden) { const close = near && (w.x - c[0]) ** 2 + (w.y - c[1]) ** 2 < 5000, k = w.kind; put(moving, (close ? 'p' : 'q') + k).add(w.x, w.y, w.z, w.yaw, kp, w.moving ? w.phase + 0.01 : 0, w.top, w.legs); put(moving, 'manShadow').add(w.x, w.y, w.z, 0, kp, 0, dark); }
   }
   /** Schickt jemanden vom Gehweg in den Laden oder an den Eiswagen. */
@@ -186,12 +200,12 @@ const Life = (() => {
   }
   /** Blickrichtung (Grad), aus der man die Ladenfront eines Hauses sieht. */
   function facing(house) {
-    if (!anchor || !map.getSource('osm')) return undefined; let r = sim.foot && sim.nearest(local(house.pos)); if (!r) { roads(); r = sim.nearest(local(house.pos)); } const w = r && wall(house.ring, r.p); return w ? Math.atan2(-w.o[0], -w.o[1]) * 180 / Math.PI : undefined;
+    if (!anchor || !map.getSource('osm')) return undefined; let r = sim.foot && sim.nearest(local(house.pos)); if (!r) { roads(); r = sim.foot && sim.nearest(local(house.pos)); } const w = r && wall(house.ring, r.p); return w ? Math.atan2(-w.o[0], -w.o[1]) * 180 / Math.PI : undefined;
   }
   let beat = 0, turnZ = 0, goal = { cars: 0, people: 0 };
   function populate() {
     const c = map.getCenter(), site = E.siteInfo([c.lng, c.lat]), day = E.sunAt([c.lng, c.lat], Date.now()) > 0.02 ? 1 : 0.7, busy = clamp(site.demand, 0.3, 1.7), Q = LEVELS[level];
-    goal = { cars: Math.round(Math.min(Q.cars, sim.total / (115 / busy)) * day), people: zoom < PEOPLEZ ? 0 : Math.round(Math.min(Q.people, sim.paveTotal / (60 / busy)) * day) };
+    goal = { cars: Math.round(Math.min(Q.cars, sim.total / (115 / busy)) * day), people: zoom < PEOPLEZ ? sim.walkers.length : Math.round(Math.min(Q.people, sim.paveTotal / (60 / busy)) * day) };
     const far = full ? sim.R * 0.5 : 0; let k = full ? 14 : 1e3;
     while (sim.cars.length < goal.cars && k-- > 0 && sim.addCar(vehicle(), far)); k = full ? 25 : 1e3; while (sim.walkers.length < goal.people && k-- > 0 && sim.addWalker(dress({}), far));
     if (sim.lanes.length) full = true;
@@ -211,11 +225,11 @@ const Life = (() => {
     if (!map || map.getZoom() < MINZ) return;
     const c = map.getCenter(), far = !anchor || E.distKm([c.lng, c.lat], [anchor.c.lng, anchor.c.lat]) > 2.5; if (far) setAnchor(c);
     if (map.getZoom() < CARZ || !map.getSource('osm') || map.isMoving()) return;
-    const m = local(c), wide = map.getZoom() < 15.8 ? 1 : 0, S = wide ? 260 : 170, key = Math.round(m[0] / S) + ',' + Math.round(m[1] / S) + ',' + wide + (map.areTilesLoaded() ? 'ok' : ''); if (sim.road && sim.lanes.length && key === sig) return; sig = key; roads(); map.triggerRepaint();
+    const m = local(c), wide = map.getZoom() < 15.8 ? 1 : 0, S = wide ? 260 : 170, key = Math.round(m[0] / S) + ',' + Math.round(m[1] / S) + ',' + wide + Cargo.near([c.lng, c.lat], wide ? 850 : 600); if (sim.road && sim.lanes.length && key === sig) return; sig = key; roads(); map.triggerRepaint();
   }
-  function start(m) { m.addLayer(layer, 'routes'); sharp(); m.on('moveend', look); setInterval(look, 700); }
+  function start(m) { Cargo.start(m); m.addLayer(layer, 'routes'); sharp(); m.on('moveend', look); setInterval(look, 700); }
   return {
-    set now(v) { clock = v; }, start, setWorld, leave, facing, has: (t) => t in { eiswagen: 1, stromspeicher: 1, brunnen: 1 }, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
+    set now(v) { clock = v; }, get now() { return clock; }, local, merc: (x, y) => [(x - anchor.m[0]) / unit, -(y - anchor.m[1]) / unit], get anchor() { return anchor; }, get zoom() { return zoom; }, height: (x, y) => (hilly() ? height(x, y) : 0), door: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.door; }, clip, start, setWorld, leave, facing, ghost, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
     get sim() { return sim; }, lngLat: (x, y) => new maplibregl.MercatorCoordinate(anchor.m[0] + x * unit, anchor.m[1] - y * unit).toLngLat().toArray(), set level(v) { level = v; fixed = true; sharp(); }, get stats() { return { cars: sim.cars.length, people: sim.walkers.length, goal, level, ms: +frame.toFixed(1), inside: sim.walkers.filter((p) => p.hidden).length, lanes: sim.lanes.length, foot: sim.foot ? sim.foot.links.length : 0, shops: shops.filter((s) => s.open).length, customers: sim.walkers.filter((p) => p.free).length }; },
   };
 })();

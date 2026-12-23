@@ -32,6 +32,7 @@ test('Alle Firmen: Einnahmen und Amortisation bleiben im Rahmen', () => {
     const { id } = ok(E.command(w, p, 'build', needsHouse(type) ? { type, ...findKind(pos, 'leer') } : { type, pos }));
     if (type === 'stromspeicher') ok(E.command(w, p, 'unit', { id, k: 'solar', list: Array.from({ length: 10 }, (_, i) => [12.201 + i * 0.00014, 53.3]) }));
     if (E.TYPES[type].staff) ok(E.command(w, p, 'hire', { id, who: 'all' }));
+    w.buildings[id].auto = 'alles';
     const c = w.players[p].cash; run(w, 40);
     const perMin = (w.players[p].cash - c) / 40, pay = (w.buildings[id].base + (w.buildings[id].units || []).length * 87) / perMin;
     console.log(type.padEnd(20), 'Preis', w.buildings[id].base, ' Gewinn/min', perMin.toFixed(1), ' zurück nach min', pay.toFixed(0));
@@ -98,7 +99,7 @@ test('Bewohner rauskaufen, handeln und dann einziehen', () => {
 });
 test('Ohne Personal kein Umsatz, ohne Lohn kein Personal', () => {
   const w = fresh(), p = player(w, 'Anna'); w.players[p].starter = false; w.players[p].cash = 1e5;
-  const { id } = ok(E.command(w, p, 'build', { type: 'kiosk', ...findKind(BERLIN, 'leer') })), b = w.buildings[id];
+  const { id } = ok(E.command(w, p, 'build', { type: 'kiosk', ...findKind(BERLIN, 'leer') })), b = w.buildings[id]; b.auto = 'alles';
   run(w, 1); assert.equal(b.rev, 0); assert.match(b.why, /Personal/);
   const [x] = E.applicants(b, w.now); ok(E.command(w, p, 'hire', { id, who: x.id })); no(E.command(w, p, 'hire', { id, who: x.id }), /anderes gefunden/); run(w, 3); assert.ok(b.rev > 5);
   ok(E.command(w, p, 'fire', { id, who: x.id })); assert.equal(b.staff.length, 0);
@@ -115,6 +116,18 @@ test('Panels brauchen Platz und Nähe zum Speicher', () => {
   const { id } = ok(E.command(w, p, 'build', { type: 'stromspeicher', pos: [12.2, 53.3] }));
   ok(E.command(w, p, 'unit', { id, k: 'solar', list: [[12.201, 53.3]] })); no(E.command(w, p, 'unit', { id, k: 'solar', list: [[12.20101, 53.3]] }), /kein Platz/); no(E.command(w, p, 'unit', { id, k: 'wind', list: [[12.23, 53.3]] }), /Zu weit/);
   const c = w.players[p].cash; ok(E.command(w, p, 'undoUnit', { id })); assert.ok(w.players[p].cash > c);
+});
+test('Ware auffüllen: Großlager, Mietwagen und eigener LKW', () => {
+  const w = fresh(), p = player(w, 'Anna'), P = w.players[p]; P.starter = false; P.cash = 1e5; P.goal = 99;
+  const { id } = ok(E.command(w, p, 'build', { type: 'supermarkt', ...findKind(BERLIN, 'leer') })), b = w.buildings[id], sum = () => Object.values(b.stock).reduce((s, x) => s + x, 0);
+  const l = E.depotsNear(Object.values(w.depots), b.pos); assert.equal(l.length, 3); assert.equal(b.auto, 'aus');
+  let c = P.cash; const r = ok(E.command(w, p, 'refill', { id })); assert.ok(Math.abs(c - P.cash - r.sum) < 0.01); assert.ok(Object.keys(w.shipments[r.id].load).length === 4); no(E.command(w, p, 'refill', { id }), /voll/);
+  run(w, 4); assert.ok(sum() > 100); for (const g in b.stock) assert.ok(b.stock[g] <= E.capacity(b, g) + 1e-6);
+  no(E.command(w, p, 'refill', { id, own: true }), /voll|unterwegs/); b.stock = {}; ok(E.command(w, p, 'buyTruck', {})); const rent = E.quote(b, E.missing(w, b), l[1], false, w.now), own = E.quote(b, E.missing(w, b), l[1], true, w.now); assert.ok(own.fee < rent.fee / 2);
+  ok(E.command(w, p, 'refill', { id, depot: 1 })); assert.ok(!E.freeTruck(P, w.now)); no(E.command(w, p, 'sellTruck', {}), /kein LKW/); run(w, 7); assert.ok(E.freeTruck(P, w.now)); ok(E.command(w, p, 'sellTruck', {})); assert.equal(P.trucks.length, 0);
+  b.stock = {}; P.cash = 60; ok(E.command(w, p, 'refill', { id })); assert.ok(P.cash >= 0); b.stock = {}; w.shipments = {}; P.cash = 0; no(E.command(w, p, 'refill', { id }), /Geld/);
+  ok(E.command(w, p, 'depotSpot', { id: l[0].d.id, pos: [b.pos[0] + 0.004, b.pos[1]], yaw: 1 })); no(E.command(w, p, 'depotSpot', { id: l[0].d.id, pos: b.pos }), /steht schon/); no(E.command(w, p, 'depotSpot', { id: l[1].d.id, pos: [10, 50] }), /kein Großlager/);
+  const old = JSON.parse(JSON.stringify(w)); delete old.depots; delete old.players[p].trucks; const n = E.attach(old, { random }); assert.equal(Object.keys(n.depots).length, 3); assert.deepEqual(n.players[p].trucks, []);
 });
 test('Solar und Wind in drei Stufen, Aufrüsten mit Abstand und Geld', () => {
   const w = fresh(), p = player(w, 'Anna'), P = w.players[p]; P.starter = false; P.cash = 1e6;

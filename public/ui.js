@@ -121,7 +121,7 @@
     const bar = BAR.map(([v, i, n]) => '<button type="button" data-do="open" data-v="' + v + '" class="' + (v === 'build' ? 'main' : '') + '" aria-pressed="' + (ui.view === v) + '">' + icon(i) + n + (news[v] ? '<em>' + news[v] + '</em>' : '') + '</button>').join('');
     paint($('bar'), bar, 'bar');
     const v = VIEWS[ui.view]; $('panel').hidden = !v || !!placing; document.body.classList.toggle('side', !$('panel').hidden);
-    if (v && !placing) { const html = v(); if (html) paint($('panel'), html, ui.view + (ui.id || '') + (ui.row || '') + (ui.tab || '')); else close(); }
+    if (v && !placing) { const html = v(); if (html) paint($('panel'), html, ui.view + (ui.id || '') + (ui.row || '') + (ui.tab || '') + (ui.part || '')); else close(); }
     renderPlacer();
   }
   const TABS = {
@@ -187,8 +187,13 @@
     firms() {
       const l = mine().sort((a, b) => (b.my.rev - b.my.exp) - (a.my.rev - a.my.exp));
       const sale = world.buildings.filter((b) => b.sale && b.owner !== S.me.id).sort((a, b) => a.sale - b.sale).slice(0, 25);
-      return head('Firmen') + l.map((b) => firmCard(b, signed(b.my.rev - b.my.exp) + '/min', b.my.why || 'Läuft')).join('') +
+      const tr = S.me.trucks || [];
+      return head('Firmen') + '<div class="fleet"><img src="' + Models.picture('lkw', S.me.color) + '" alt="" width="72" height="72"><span><b>' + (tr.length ? tr.length + (tr.length === 1 ? ' eigener LKW' : ' eigene LKW') : 'Noch kein eigener LKW') + '</b><small>' + (tr.length ? tr.filter((x) => x.until <= S.now).length + ' frei. Sie holen Ware nur für den Sprit.' : 'Eigene LKW holen Ware nur für den Sprit.') + '</small></span><button type="button" data-do="buyTruck"' + (S.me.cash < E.TRUCK.cost ? ' disabled' : '') + '>Kaufen, ' + eur(E.TRUCK.cost) + '</button>' + (tr.length ? '<button type="button" data-do="sellTruck">Verkaufen</button>' : '') + '</div>' + l.map((b) => firmCard(b, signed(b.my.rev - b.my.exp) + '/min', b.my.why || 'Läuft')).join('') +
         '<h3>Zum Verkauf auf der Welt</h3>' + (sale.map((b) => firmCard(b, eur(b.sale), 'Stufe ' + b.level + ', ' + (b.owner === NPC ? 'steht leer' : 'von ' + player(b.owner).name))).join('') || '<p class="sub">Gerade ist nichts im Angebot.</p>');
+    },
+    depot() {
+      const d = (world.depots || []).find((x) => x.id === ui.id); if (!d) return ''; const D = E.DEPOTS[d.n], l = mine().filter((b) => E.needsGoods(TYPES[b.type]) && E.depotsNear(world.depots, b.pos).some((x) => x.d === d));
+      return head(D.name, 'warehouse', D.color) + '<p>' + ['Liegt am nächsten und liefert am schnellsten, kostet aber 6 % mehr.', 'Hat alle Waren zum normalen Preis.', 'Liegt weiter weg, dafür ist die Ware 6 % billiger.'][d.n] + '</p><h3>Beliefert von dir</h3>' + (l.map((b) => firmCard(b, '', 'Antippen, dann „Ware auffüllen“')).join('') || '<p class="sub">Noch keine deiner Firmen liegt in der Nähe.</p>');
     },
     firm() {
       const b = byId.get(ui.id); if (!b) return '';
@@ -230,7 +235,7 @@
   let terrainOn = false, invite = [];
   const desktop = window.desktop || null;
 
-  const card = (k, t, price, what, extra) => '<button type="button" class="card ' + (S.me.cash < price ? 'poor' : '') + '" data-do="' + what + '" data-t="' + k + '">' + badge(t.icon, S.me.color) + '<b>' + t.name + '</b><span class="num">' + (what === 'pick' ? 'ab ' + eur(Math.round(price * 0.52)) : eur(price)) + '</span><span class="sub">' + esc(t.text) + ' ' + recipe(t) + '.' + (t.staff ? ' Braucht ' + t.staff[0] + ' Leute.' : '') + (extra ? ' ' + extra : '') + '</span></button>';
+  const card = (k, t, price, what, extra) => '<button type="button" class="card unit ' + (S.me.cash < price ? 'poor' : '') + '" data-do="' + what + '" data-t="' + k + '"><img src="' + Models.picture(k, S.me.color) + '" alt="" width="72" height="72"><b>' + t.name + '</b><span class="num">' + (what === 'pick' ? 'ab ' + eur(Math.round(price * 0.52)) : eur(price)) + '</span><span class="sub">' + esc(t.text) + ' ' + recipe(t) + '.' + (t.staff ? ' Braucht ' + t.staff[0] + ' Leute.' : '') + (extra ? ' ' + extra : '') + '</span></button>';
   const firmCard = (b, num, sub) => '<button type="button" class="card" data-do="goto" data-id="' + b.id + '">' + badge(TYPES[b.type].icon, ownerColor(b)) + '<b>' + esc(b.name) + '</b><span class="num">' + num + '</span><span class="sub">' + esc(sub) + '</span></button>';
 
   function offerRow(o) {
@@ -252,23 +257,48 @@
     const site = { country: b.country, wealth: m.wealth };
     let goods = t.store ? Object.keys(GOODS) : [...Object.keys(t.sell || {}), ...Object.keys(t.in || {}).filter((g) => g !== 'strom'), ...Object.keys(t.out || {})];
     if (t.store) goods = goods.filter((g) => g !== 'strom').sort((x, y) => (m.stock[y] || 0) - (m.stock[x] || 0));
-    const coming = {}; S.shipments.forEach((s) => { if (s.dest === b.id) coming[s.good] = (coming[s.good] || 0) + s.qty; });
+    const coming = {}; S.shipments.forEach((s) => { if (s.dest === b.id) for (const [g, q] of E.cargo(s)) coming[g] = (coming[g] || 0) + q; });
     const seg = (what, cur, opts) => '<div class="seg" role="group">' + opts.map(([v, n]) => '<button type="button" data-do="set" data-k="' + what + '" data-v="' + v + '" aria-pressed="' + (String(cur) === String(v)) + '">' + n + '</button>').join('') + '</div>';
     let h = head(b.name, t.icon, S.me.color) + '<p class="sub">' + t.name + ', Stufe ' + b.level + ' von ' + E.MAX_LEVEL + (b.house ? ', im echten Gebäude' : '') + '. Kundschaft hier ×' + nf(m.demand, 2) + '</p>' +
       '<div class="kpis"><div><b>' + eur(Math.round(m.rev)) + '</b><span>Einnahmen/min</span></div><div><b>' + eur(Math.round(m.exp)) + '</b><span>Ausgaben/min</span></div><div><b>' + signed(m.rev - m.exp) + '</b><span>Gewinn/min</span></div></div>' + (m.exp > m.rev + 1 ? '<p class="sub">Einkäufe fürs Lager zählen sofort als Ausgabe. Nach dem Auffüllen steigt der Gewinn.</p>' : '') + (m.why ? '<p class="warn">' + esc(m.why) + '</p>' : '');
-    if (t.power === 'hub') h += hubBox(b, f);
-    if (t.staff) h += staffBox(b, f);
-    if (t.rent) h += '<h3>Mieter</h3><p><b>' + Math.floor(m.tenants + 1e-6) + ' von ' + m.homes + '</b> Wohnungen sind vermietet. Jede Familie zahlt ' + eur(+E.rentOf(f).toFixed(2)) + ' pro Minute.</p>';
     if (E.climateFit(b.type, b.pos) < 1) h += '<p class="warn">Falsches Klima: nur 30 % Ertrag.</p>';
-    h += '<div class="wrap">' + (b.level < E.MAX_LEVEL ? '<button type="button" class="go" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>Auf Stufe ' + (b.level + 1) + ' ausbauen, ' + eur(up) + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
-    if (t.sell || t.rent || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
-    if (goods.length) h += '<h3>Waren</h3>' + goods.map((g) => stockRow(b, f, g, site, coming[g] || 0)).join('');
-    if (out) h += '<h3>Was passiert mit ' + GOODS[out].name + '?</h3>' + seg('mode', m.mode, [...(out === 'strom' || out === 'wasser' ? [['haushalte', 'An Haushalte']] : []), ['markt', 'Überschuss verkaufen'], ['lager', 'Behalten']]) + '<p class="sub" style="margin-top:6px">' + ({ haushalte: 'Die Häuser in der Umgebung kaufen alles, was sie brauchen.', markt: 'Was über 60 % Lagerstand liegt, geht an den Großhandel.', lager: 'Bleibt für deine Firmen und den Markt liegen.' })[m.mode] + (out === 'strom' && m.mode !== 'haushalte' ? ' Deine Fabriken nehmen sich den Strom von selbst.' : '') + '</p>';
-    if (t.sell || (t.in && Object.keys(t.in).some((g) => g !== 'strom'))) h += '<h3>Nachschub</h3>' + seg('auto', m.auto, [['alles', 'Automatisch'], ['eigene', 'Nur eigene Firmen'], ['aus', 'Von Hand']]) + '<p class="sub" style="margin-top:6px">Automatisch holt zuerst aus deinen Firmen, sonst vom Großhandel.</p>';
-    h += '<h3>Verwalten</h3><div class="box">' + '<div class="line">' + field('newName', 'Name', '<input id="newName" maxlength="32" value="' + esc(b.name) + '">') + '<button type="button" data-do="rename">Ändern</button></div>' +
+    const needs = E.needsGoods(t), parts = [['jetzt', 'Überblick'], ...(goods.length || t.rent ? [['ware', t.rent ? 'Miete' : 'Ware und Preis']] : []), ...(t.staff ? [['leute', 'Personal']] : []), ['mehr', 'Verwalten']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
+    h += '<div class="seg parts" role="tablist">' + parts.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === part) + '" aria-selected="' + (k === part) + '">' + n + '</button>').join('') + '</div>';
+    if (part === 'jetzt') {
+      if (needs) h += supplyBox(b, f);
+      if (t.power === 'hub') h += hubBox(b, f);
+      if (t.staff && (m.staff || []).length < E.jobs(f)) h += '<p class="warn">Es fehlt Personal: ' + (m.staff || []).length + ' von ' + E.jobs(f) + ' Stellen besetzt. <button type="button" data-do="hire" data-w="all">Alle einstellen</button></p>';
+      if (t.rent) h += '<h3>Mieter</h3><p><b>' + Math.floor(m.tenants + 1e-6) + ' von ' + m.homes + '</b> Wohnungen sind vermietet. Jede Familie zahlt ' + eur(+E.rentOf(f).toFixed(2)) + ' pro Minute.</p>';
+      if (!needs && !t.rent && !t.power && out) { const cap = E.capacity(f, out), have = m.stock[out] || 0; h += '<h3>' + GOODS[out].name + ' im Lager</h3>' + bar(have, cap) + '<p class="sub">' + nf(have) + ' von ' + nf(cap) + ' ' + GOODS[out].unit + '</p>'; }
+      h += '<div class="wrap">' + (b.level < E.MAX_LEVEL ? '<button type="button" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>' + icon('arrow-up') + ' Auf Stufe ' + (b.level + 1) + ' ausbauen, ' + eur(up) + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
+    } else if (part === 'ware') {
+      if (t.sell || t.rent || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
+      if (goods.length) h += '<h3>Waren</h3>' + goods.map((g) => stockRow(b, f, g, site, coming[g] || 0)).join('');
+      if (out) h += '<h3>Was passiert mit ' + GOODS[out].name + '?</h3>' + seg('mode', m.mode, [...(out === 'strom' || out === 'wasser' ? [['haushalte', 'An Haushalte']] : []), ['markt', 'Überschuss verkaufen'], ['lager', 'Behalten']]) + '<p class="sub" style="margin-top:6px">' + ({ haushalte: 'Die Häuser in der Umgebung kaufen alles, was sie brauchen.', markt: 'Was über 60 % Lagerstand liegt, geht an den Großhandel.', lager: 'Bleibt für deine Firmen und den Markt liegen.' })[m.mode] + (out === 'strom' && m.mode !== 'haushalte' ? ' Deine Fabriken nehmen sich den Strom von selbst.' : '') + '</p>';
+    } else if (part === 'leute') h += staffBox(b, f);
+    else h += '<div class="box">' + '<div class="line">' + field('newName', 'Name', '<input id="newName" maxlength="32" value="' + esc(b.name) + '">') + '<button type="button" data-do="rename">Ändern</button></div>' +
       (b.sale ? '<p>Steht für ' + eur(b.sale) + ' zum Verkauf.</p><button type="button" data-do="unsale">Nicht mehr verkaufen</button>' : '<div class="line">' + field('salePrice', 'An Spieler verkaufen für €', number('salePrice', b.worth)) + '<button type="button" data-do="sale">Anbieten</button></div>') +
       '<div class="wrap"><button type="button" data-do="set" data-k="on" data-v="' + (m.on ? '' : '1') + '">' + (m.on ? 'Vorübergehend schließen' : 'Wieder öffnen') + '</button>' + (ui.sure ? '<button type="button" class="go" data-do="demolish">Ja, für ' + eur(b.worth * 0.5) + ' abgeben</button>' : '<button type="button" data-do="sure">' + (b.house ? 'An eine NPC-Familie abgeben' : 'Abreißen') + '</button>') + '</div></div>';
     return h;
+  }
+  const bar = (have, cap, plus) => '<div class="bigfill" role="img" aria-label="Lager ' + nf(have / cap * 100) + ' % voll"><i style="width:' + Math.min(100, have / cap * 100).toFixed(1) + '%"' + (have / cap < 0.15 ? ' class="low"' : '') + '></i>' + (plus ? '<em style="width:' + Math.min(100 - have / cap * 100, plus / cap * 100).toFixed(1) + '%"></em>' : '') + '</div>';
+  const time = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 90 ? s + ' s' : nf(s / 60, 1) + ' min'; };
+  /** Lagerplatz, ein Knopf zum Auffüllen und die Wahl von Großlager und LKW. */
+  function supplyBox(b, f) {
+    const t = TYPES[b.type], goods = Object.keys(t.sell || t.in).filter((g) => g !== 'strom'), way = S.shipments.filter((s) => s.dest === b.id), on = way.reduce((n, s) => n + E.cargo(s).reduce((q, [g, v]) => q + (goods.includes(g) ? v : 0), 0), 0);
+    const cap = goods.reduce((n, g) => n + E.capacity(f, g), 0), have = goods.reduce((n, g) => n + (b.my.stock[g] || 0), 0), own = E.freeTruck(S.me, S.now), all = (S.me.trucks || []).length, useOwn = !!own && ui.rent !== true;
+    let load = null; for (const g of goods) { const inc = way.reduce((n, s) => n + E.cargo(s).reduce((q, [h, v]) => q + (h === g ? v : 0), 0), 0), q = Math.floor(E.capacity(f, g) - (b.my.stock[g] || 0) - inc); if (q >= 1) (load = load || {})[g] = q; }
+    const l = E.depotsNear(world.depots || [], b.pos), cur = l.find((x) => x.d.n === (b.my.depot === undefined ? 1 : b.my.depot)) || l[0];
+    let h = '<h3>Lagerplatz<span class="num">' + nf(have) + ' von ' + nf(cap) + '</span></h3>' + bar(have, cap, on);
+    for (const s of way) h += '<div class="trip">' + icon(s.road ? 'truck' : 'package') + '<span><b>' + (s.own ? 'Dein LKW' : s.road ? 'LKW' : 'Lieferung') + ' unterwegs</b><small>' + E.cargo(s).map(([g, q]) => nf(q) + ' ' + GOODS[g].name).join(', ') + '. Noch ' + time(s.t1 - S.now) + '.</small></span>' + (s.road ? '<button type="button" data-do="watch" data-id="' + s.id + '">Ansehen</button>' : '') + '</div>';
+    if (!cur) return h;
+    const q = load && E.quote(f, load, cur, useOwn, S.now);
+    h += '<button type="button" class="go big" data-do="refill"' + (q && S.me.cash > q.fee + 1 ? '' : ' disabled') + '>' + icon('truck') + (q ? ' Ware auffüllen, ' + eur(Math.ceil(Math.min(q.sum, Math.max(S.me.cash, q.fee)))) : on ? ' Ware ist unterwegs' : ' Lager ist voll') + '</button>' + (q && S.me.cash < q.sum ? '<p class="sub">Dein Geld reicht nicht für alles. Der LKW bringt so viel, wie geht.</p>' : '');
+    const probe = load || { [goods[0]]: E.capacity(f, goods[0]) };
+    h += '<h3>Woher?</h3><div class="choice" role="group">' + l.map((x) => { const D = E.DEPOTS[x.d.n], p = E.quote(f, probe, x, useOwn, S.now); return '<button type="button" data-do="set" data-k="depot" data-v="' + x.d.n + '" aria-pressed="' + (x === cur) + '"><i style="background:' + D.color + '"></i><b>' + D.name + '</b><small>' + eur(Math.ceil(p.sum)) + '<br>' + time(p.ms) + '</small></button>'; }).join('') + '</div>';
+    h += '<h3>Womit?</h3><div class="choice two" role="group"><button type="button" data-do="hireTruck" data-v="1" aria-pressed="' + !useOwn + '"><b>LKW mieten</b><small>' + eur(E.quote(f, probe, cur, false, S.now).fee) + ' im Preis drin</small></button>' +
+      (all ? '<button type="button" data-do="hireTruck" data-v="" aria-pressed="' + useOwn + '"' + (own ? '' : ' disabled') + '><b>Eigener LKW</b><small>' + (own ? eur(E.quote(f, probe, cur, true, S.now).fee) + ' Sprit, ' + S.me.trucks.filter((x) => x.until <= S.now).length + ' von ' + all + ' frei' : 'Alle ' + all + ' unterwegs') + '</small></button>' : '<button type="button" data-do="buyTruck"' + (S.me.cash < E.TRUCK.cost ? ' disabled' : '') + '><b>LKW kaufen, ' + eur(E.TRUCK.cost) + '</b><small>danach nur noch Sprit</small></button>') + '</div>';
+    return h + '<label class="switch"><input type="checkbox" id="auto"' + (b.my.auto === 'alles' ? ' checked' : '') + '><span>Automatisch auffüllen, wenn es knapp wird</span></label>';
   }
 
   function staffBox(b, f) {
@@ -316,7 +346,7 @@
     if (placing.mode === 'unit') return putUnits(pos);
     if (placing.mode === 'build' && needsHouse(TYPES[placing.type])) { if (!house) return toast('Dafür brauchst du ein echtes Haus. Zoome nah ran und tippe eins an.', 'fehler'); return openHouse(house, placing.type); }
     const t = TYPES[placing.type];
-    placing.house = null; placing.blocked = !!house;
+    placing.house = null; placing.blocked = house ? 'Hier steht ein Haus.' : GameMap.clash(placing.type, pos);
     placing.pos = placing.house ? placing.house.pos : pos; placing.site = E.siteInfo(placing.pos);
     GameMap.ghost(placing.site.land ? { type: placing.type, pos: placing.pos, color: S.me.color, icon: t.icon, house: placing.house && { ring: placing.house.ring, height: placing.house.height } } : null);
     render();
@@ -336,7 +366,7 @@
       if (t.power === 'hub') f.push(['Wind', nf(s.wind * 100) + ' %', s.wind > 0.8 ? 'ok' : '']);
       if (t.power === 'hub') { const a = Array.from({ length: 24 }, (_, i) => E.sunAt(p.pos, S.now + i * E.DAY_MS / 24)).reduce((x, y) => x + y) / 24; f.push(['Sonne im Tagesschnitt', nf(a * 100) + ' %', a > 0.22 ? 'ok' : a < 0.1 ? 'bad' : '']); }
       if (t.climate) { const good = E.climateFit(p.type, p.pos) === 1; f.push(['Klima', good ? 'passt' : 'schlecht, nur 30 % Ertrag', good ? 'ok' : 'bad']); }
-      if (p.blocked) f.push(['Achtung:', 'Hier steht ein Haus. Auf freier Fläche sieht man deine Firma besser.', 'bad']);
+      if (p.blocked) f.push(['Achtung:', p.blocked + ' Auf freier Fläche sieht deine Firma besser aus.', 'bad']);
       if (p.house) f.push(['Echtes Gebäude', 'Leistung ×' + nf(p.house.size, 2), 'ok']);
       h += '<div class="facts">' + f.map(([a, b, c]) => '<span>' + a + ' <b class="' + c + '">' + b + '</b></span>').join('') + '</div><button type="button" class="go" data-do="confirm"' + (cost > S.me.cash ? ' disabled' : '') + '>' + (p.mode === 'start' ? 'Hier starten, kostenlos' : (p.mode === 'move' ? 'Hierhin umstellen, ' : 'Hier bauen, ') + eur(Math.ceil(cost))) + '</button>' + (cost > S.me.cash ? ' <span class="bad">Dir fehlen ' + eur(Math.ceil(cost - S.me.cash)) + '.</span>' : '');
     } else if (!s && p.mode === 'start') h += '<div class="wrap">' + ['eiswagen', 'materialstand'].map((k) => '<button type="button" class="' + (p.type === k ? 'go' : '') + '" data-do="starter" data-t="' + k + '">' + icon(TYPES[k].icon) + ' ' + TYPES[k].name + '</button>').join('') + '</div>';
@@ -374,11 +404,15 @@
       if (cmd === 'start') toast('Dein Geschäft läuft. Es verkauft und bestellt von allein.', 'ziel');
     },
     row: (d) => { ui.row = ui.row === d.g ? null : d.g; const y = $('panel').scrollTop; render(); $('panel').scrollTop = y; },
-    set: (d) => act('settings', { id: ui.id, [d.k]: d.k === 'on' ? !!d.v : d.v }),
+    set: (d) => act('settings', { id: ui.id, [d.k]: d.k === 'on' ? !!d.v : d.k === 'depot' ? +d.v : d.v }),
     upgrade: () => act('upgrade', { id: ui.id }, 'Ausgebaut.'), move: () => { const b = byId.get(ui.id); startPlacing(b.type, 'move', b.id); },
     rename: () => act('settings', { id: ui.id, name: val('newName') }, 'Name geändert.'),
     sale: () => act('forSale', { id: ui.id, price: +val('salePrice') }, 'Die Firma steht jetzt zum Verkauf.'), unsale: () => act('forSale', { id: ui.id, price: null }),
     sure: () => { ui.sure = true; render(); }, unsure: () => { ui.sure = false; render(); }, async demolish() { if ((await act('demolish', { id: ui.id }, 'Firma abgegeben.')).ok) { close(); render(); } },
+    part: (d) => { ui.part = d.v; render(); }, hireTruck: (d) => { ui.rent = !!d.v; render(); },
+    async refill() { const r = await act('refill', { id: ui.id, own: ui.rent ? false : undefined }); if (r.ok) toast('Der LKW ist unterwegs. Ankunft in etwa ' + time(r.ms) + '.', 'geld'); },
+    buyTruck: () => act('buyTruck', {}, 'Der LKW gehört dir.'), sellTruck: () => act('sellTruck', {}, 'LKW verkauft.'),
+    watch: (d) => { const p = Cargo.where(d.id), s = S.shipments.find((x) => x.id === d.id); if (s) GameMap.fly(p || s.from, 17.6, 55); },
     order: (d) => act('order', { id: ui.id, good: d.g, qty: +val('qBuy') }, 'Bestellt. Die Lieferung ist unterwegs.'),
     async dump(d) { const r = await act('dump', { id: ui.id, good: d.g, qty: +val('qty') }); if (r.ok) toast('Verkauft für ' + eur(Math.round(r.sum)), 'geld'); },
     sell: (d) => act('offer', { id: ui.id, good: d.g, qty: +val('qty'), price: +val('oPrice') }, 'Dein Angebot steht auf dem Weltmarkt.'),
@@ -393,13 +427,14 @@
   };
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b && S) DO[b.dataset.do](b.dataset); });
   document.addEventListener('input', (e) => { if (e.target.id === 'price') $('priceOut').textContent = e.target.value; });
-  document.addEventListener('change', (e) => { if (e.target.id === 'price') act('settings', { id: ui.id, price: e.target.value / 100 }); if (e.target.id === 'mGood') { ui.good = e.target.value; render(); } });
+  document.addEventListener('change', (e) => { if (e.target.id === 'auto') act('settings', { id: ui.id, auto: e.target.checked ? 'alles' : 'aus' }); if (e.target.id === 'price') act('settings', { id: ui.id, price: e.target.value / 100 }); if (e.target.id === 'mGood') { ui.good = e.target.value; render(); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S) { if (placing && placing.mode !== 'start') stopPlacing(); else close(); render(); } if (e.key === 'Enter' && e.target.id === 'say') DO.say(); });
   $('goal').addEventListener('click', () => open('build'));
 
-  function onPick({ pos, firm, house }) {
+  function onPick({ pos, firm, house, depot }) {
     if (!S) return;
     if (placing) return setSpot(pos, house);
+    if (depot) return open('depot', { id: depot });
     if (firm) return open('firm', { id: firm });
     if (house) return openHouse(house);
     close(); GameMap.ghost(null); render();
@@ -440,6 +475,7 @@
     game = server ? online() : solo();
     $('codeBox').hidden = !server;
     $('hint').textContent = server ? 'Mehrspieler-Welt: Alle hier spielen auf derselben Karte.' : desktop ? '' : 'Du spielst allein in diesem Browser. Für Mehrspieler die Datei „Mehrspieler starten“ öffnen.';
+    Cargo.act = (c, a) => game.cmd ? game.cmd(c, a) : act(c, a);
     await GameMap.init({ onPick, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
     booted = true; GameMap.idle(true); GameMap.map.on('zoomend', legend);
     const play = async () => { if (await game.resume()) return; $('where').hidden = true; $('newFirm').hidden = false; $('name').focus({ preventScroll: true }); };

@@ -1,0 +1,141 @@
+/* Lieferungen: sucht Plätze für Großlager, rechnet Wege über echte Straßen und lässt die LKW fahren.
+   Wann Ware ankommt, bestimmt der Spielserver. Hier wird nur gezeigt, wo der LKW gerade ist. */
+'use strict';
+const Cargo = (() => {
+  const E = Engine, { hex } = Models, HGV = { L: 8.3, W: 1.3, kind: 'lkw' }, at = (l, s) => Traffic.at(l, s, [0, 0, 0, 0]);
+  let map, act = null, world = null, me = null, ships = [], stamp = 0, colors = {};
+  const tiles = new Map(), trucks = new Map(), asked = new Set(); let nets = [];
+
+  // ---------- Kartenteile merken ----------
+  const merc = (p) => { const s = Math.sin(p[1] * Math.PI / 180); return [p[0] / 360 + 0.5, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)]; };
+  const tileOf = (p) => { const m = merc(p); return Math.floor(m[0] * 16384) + '/' + Math.floor(m[1] * 16384); };
+  /** Liest Straßen, Häuser und Flächen neuer Kartenteile ein (Koordinaten: Mercator 0 bis 1). */
+  function read() {
+    if (!map || map.getZoom() < 14 || !map.isSourceLoaded('osm')) return; const fresh = new Map();
+    const each = (layer, f) => { for (const x of map.querySourceFeatures('osm', { sourceLayer: layer })) { if (x._z !== 14) continue; const k = x._x + '/' + x._y; if (tiles.has(k)) continue; if (!fresh.has(k)) fresh.set(k, { x: x._x, y: x._y, lines: [], rails: [], houses: [], areas: [], water: [] }); f(x, fresh.get(k)); } };
+    const polys = (g) => (g.type === 'MultiPolygon' ? g.coordinates : g.type === 'Polygon' ? [g.coordinates] : []).map((p) => p[0].map(merc)), strings = (g) => (g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : []).map((l) => l.map(merc));
+    each('transportation', (f, t) => {
+      const P = f.properties; let k = P.class; const rail = k === 'rail' || k === 'transit'; if (P.brunnel === 'tunnel' || /^(platform|steps|corridor|cycleway)$/.test(P.subclass)) return; if (k === 'path' && P.subclass === 'pedestrian') k = 'pedestrian'; if (!rail && !Traffic.ROADS[k]) return; const n = 16384;
+      for (const l of strings(f.geometry)) for (const pts of Life.clip(l, t.x / n, t.y / n, (t.x + 1) / n, (t.y + 1) / n)) if (pts.length > 1) (rail ? t.rails : t.lines).push({ pts, cls: rail ? 'service' : k, oneway: P.oneway || 0, level: (P.brunnel || '') + (P.layer || 0) });
+    });
+    if (!fresh.size) return;
+    each('building', (f, t) => t.houses.push(...polys(f.geometry))); each('water', (f, t) => t.water.push(...polys(f.geometry))); each('waterway', (f, t) => { for (const pts of strings(f.geometry)) t.rails.push({ pts, cls: 'service' }); });
+    for (const l of ['landuse', 'landcover', 'park']) each(l, (f, t) => { for (const ring of polys(f.geometry)) t.areas.push({ c: l === 'park' ? 'park' : f.properties.class, ring }); });
+    for (const [k, t] of fresh) tiles.set(k, t); while (tiles.size > 60) tiles.delete(tiles.keys().next().value); nets = []; asked.clear();
+  }
+  const localLines = (list) => list.map((l) => ({ pts: l.pts.map((p) => Life.merc(p[0], p[1])), cls: l.cls, oneway: l.oneway, level: l.level }));
+  const around = (p, km) => { const s = new Set(); for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) s.add(tileOf([p[0] + x * km / (111.32 * Math.cos(p[1] * Math.PI / 180)), p[1] + y * km / 110.54])); return [...s].map((k) => tiles.get(k)).filter(Boolean); };
+
+  /** Alle Straßen im Umkreis R um einen Punkt, für den Verkehr. null, solange die Karte dort noch lädt. */
+  function roads(c, R) {
+    read(); if (!tiles.has(tileOf(c))) return null; const m = Life.local(c), out = [];
+    for (const t of around(c, R / 1000)) for (const l of t.lines) { const pts = l.pts.map((p) => Life.merc(p[0], p[1])); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } if (x0 < m[0] + R && x1 > m[0] - R && y0 < m[1] + R && y1 > m[1] - R) out.push({ pts, cls: l.cls, oneway: l.oneway, level: l.level }); }
+    return out;
+  }
+  const edge = (p) => [[4, 0], [-4, 0], [0, 4], [0, -4]].some((d) => !tiles.has(tileOf(Life.lngLat(p[0] + d[0], p[1] + d[1]))));
+  const near = (c, R) => around(c, R / 1000).length;
+
+  // ---------- Plätze für Großlager ----------
+  const inside = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+  const LIKE = { industrial: -350, commercial: -200, retail: -100, railway: -100, residential: 60, park: 500, cemetery: 2000, pitch: 900, stadium: 1500, school: 700, hospital: 900, wood: 250, playground: 1500, military: 900 };
+  function findSpot(d, shop, taken) {
+    const list = around(shop, 1.2), here = Life.local(shop), want = E.DEPOTS[d.n].near * 1000; if (!list.some((t) => t.lines.length)) return null;
+    const box = (ring) => { const r = ring.map((p) => Life.merc(p[0], p[1])); let a = 1e9, b = 1e9, c = -1e9, e = -1e9; for (const p of r) { a = Math.min(a, p[0]); b = Math.min(b, p[1]); c = Math.max(c, p[0]); e = Math.max(e, p[1]); } return { r, a, b, c, e }; };
+    const solid = list.flatMap((t) => t.houses.concat(t.water)).map(box), areas = list.flatMap((t) => t.areas.filter((x) => LIKE[x.c]).map((x) => Object.assign(box(x.ring), { v: LIKE[x.c] }))), lines = localLines(list.flatMap((t) => t.lines.filter((l) => l.cls !== 'path'))), onRoad = Traffic.strips(lines.concat(localLines(list.flatMap((t) => t.rails))), 1.2), C = [];
+    const hit = (p, l) => l.filter((q) => p[0] > q.a && p[0] < q.c && p[1] > q.b && p[1] < q.e && inside(p, q.r));
+    for (const l of lines) {
+      if (!/^(minor|tertiary|secondary|primary|service)$/.test(l.cls)) continue; if (l.cls === 'service') continue; const t = { pts: l.pts, cum: Traffic.measure(l.pts) }, len = t.cum[t.cum.length - 1]; if (len < 30) continue;
+      for (let s = 15; s < len - 14; s += 22) { const q = at(t, s), e = Math.hypot(q[0] - here[0], q[1] - here[1]); if (e < 110 || e > 1700) continue; for (const side of [1, -1]) C.push({ q, nx: q[3] * side, ny: -q[2] * side, half: Traffic.width(l) / 2, v: Math.abs(e - want) }); }
+    }
+    for (const c of C) { const p = [c.q[0] + c.nx * 25, c.q[1] + c.ny * 25]; for (const a of hit(p, areas)) c.v += a.v; } C.sort((a, b) => a.v - b.v);
+    for (const k of [1, 0.8, 0.62, 0.48]) for (const c of C) {
+      if (k < 1 && c.v > 900) break; const w = 29 * k, h = 21 * k, off = c.half + Traffic.WALKWAY + 0.6 + h, x = c.q[0] + c.nx * off, y = c.q[1] + c.ny * off; if (taken.some((p) => Math.hypot(p[0] - x, p[1] - y) < 45 * k + 45)) continue;
+      let ok = true; const pts = []; for (let i = -4; i <= 4 && ok; i++) for (let j = -3; j <= 3; j++) { const u = i / 4 * w, v = j / 3 * h, p = [x + c.q[2] * u + c.nx * v, y + c.q[3] * u + c.ny * v]; if (onRoad(p) || hit(p, solid).length) { ok = false; break; } pts.push(p); }
+      if (!ok) continue; const inBox = (p) => { const a = p[0] - x, b = p[1] - y; return Math.abs(a * c.q[2] + b * c.q[3]) < w && Math.abs(a * c.nx + b * c.ny) < h; };
+      if (solid.some((q) => q.a < x + 40 && q.c > x - 40 && q.b < y + 40 && q.e > y - 40 && q.r.some(inBox))) continue; const pos = Life.lngLat(x, y); if (pts.some((p) => !tiles.has(tileOf(Life.lngLat(p[0], p[1]))))) continue;
+      return { pos, yaw: Math.atan2(c.nx, -c.ny), k };
+    }
+    return null;
+  }
+  let looking = false;
+  async function settle() {
+    if (looking || !world || !Life.anchor || !act) return; const mineB = world.buildings.filter((b) => b.owner === me && E.needsGoods(E.TYPES[b.type]) && tiles.has(tileOf(b.pos)));
+    for (const b of mineB) for (const { d } of E.depotsNear(world.depots || [], b.pos)) {
+      if (d.set || asked.has(d.id) || E.distKm(b.pos, [Life.anchor.c.lng, Life.anchor.c.lat]) > 3) continue; asked.add(d.id);
+      const taken = world.depots.filter((o) => o.set).concat(world.buildings).filter((o) => Math.abs(o.pos[1] - b.pos[1]) < 0.03).map((o) => Life.local(o.pos)), spot = findSpot(d, b.pos, taken);
+      if (spot) { looking = true; try { await act('depotSpot', { id: d.id, pos: spot.pos, yaw: spot.yaw, k: spot.k }); } finally { looking = false; } return; }
+    }
+  }
+
+  // ---------- Wege ----------
+  /** Straßennetz rund um zwei Punkte, wird für weitere Lieferungen wiederverwendet. */
+  function net(a, b) {
+    const old = nets.find((n) => n.has(a) && n.has(b)); if (old) return old.lanes; const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], R = E.distKm(a, b) / 2 + 0.5, list = around(mid, R), m = Life.local(mid), far = R * 1000;
+    const lines = localLines(list.flatMap((t) => t.lines)).filter((l) => Traffic.DRIVE[l.cls] && l.pts.some((p) => Math.abs(p[0] - m[0]) < far && Math.abs(p[1] - m[1]) < far)); if (!lines.length) return null;
+    const lanes = Traffic.lanes(Traffic.network(lines, 22)); nets.push({ lanes, has: (p) => { const q = Life.local(p); return Math.abs(q[0] - m[0]) < far * 0.8 && Math.abs(q[1] - m[1]) < far * 0.8; } }); if (nets.length > 4) nets.shift(); return lanes;
+  }
+  const depotAt = (pos) => (world.depots || []).find((d) => d.set && Math.abs(d.pos[1] - pos[1]) < 1e-5 && Math.abs(d.pos[0] - pos[0]) < 1e-5);
+  /** Tor des Lagers und Fahrt über den Hof, sonst die Ladentür. */
+  function gate(pos, dest) {
+    const d = depotAt(pos), p = Life.local(pos); if (!d) return { at: (dest && Life.door(dest)) || p, yard: null }; const s = Math.sin(d.yaw), c = Math.cos(d.yaw), q = (x, y) => [p[0] + (x * c - y * s) * d.k, p[1] + (x * s + y * c) * d.k];
+    return { at: q(2.5, 23), yard: [q(2.5, 5), q(2.5, 12), q(2.5, 17), q(3, 20.5)] };
+  }
+  function path(from, to, dest) { if (!Life.anchor || !tiles.has(tileOf(from)) || !tiles.has(tileOf(to))) return null; const l = net(from, to); return l ? Traffic.route(l, gate(from).at, gate(to, dest).at) : null; }
+
+  // ---------- LKW ----------
+  const now = () => stamp + (performance.now() - read.at || 0);
+  function setShips(list, time) {
+    ships = list; stamp = time; read.at = performance.now(); const live = new Set();
+    for (const s of list) { if (!s.road) continue; live.add(s.id); let t = trucks.get(s.id); if (!t) { const d = (world.depots || []).find((x) => x.id === s.depot); trucks.set(s.id, t = { id: s.id, mode: 'los', s: -1, car: null, hold: 0, color: hex(s.own || !d ? colors[s.owner] || '#d93a26' : E.DEPOTS[d.n].color), z: 0 }); } t.ship = s; }
+    for (const t of trucks.values()) if (!live.has(t.id) && !t.done) { t.done = true; if (t.mode === 'los' || t.mode === 'hof') { drop(t); if (!t.way) trucks.delete(t.id); } }
+  }
+  function drop(t) { const S = Life.sim; if (t.car) { const c = t.car; t.car = null; if (!c.there) { c.dead = true; const i = S.cars.indexOf(c); if (i >= 0) { S.cars.splice(i, 1); S.drop(c); } } } const i = S.parked.indexOf(t.stand); if (i >= 0) S.parked.splice(i, 1); t.stand = null; }
+  function moved() { nets = []; for (const t of trucks.values()) { t.car = null; t.stand = null; t.way = null; t.retry = 0; } }
+  function plan(t, from, to, dest) { if (t.retry > performance.now()) return false; t.retry = performance.now() + 2500; t.way = path(from, to, dest); if (!t.way) return false; const q = at(t.way, 0), g = gate(from); t.yard = g.yard && line([...g.yard, [(g.yard[3][0] + q[0]) / 2 + q[2] * 1.5, (g.yard[3][1] + q[1]) / 2 + q[3] * 1.5], [q[0] + q[2] * 5, q[1] + q[3] * 5]]); if (GameMap.reroute) GameMap.reroute(); return true; }
+  const line = (pts) => { const cum = Traffic.measure(pts); return { pts, cum, len: cum[cum.length - 1] }; };
+  function progress(t) { t.s = Math.max(t.s, t.car.prog); }
+  function set(t, q, dx, dy) { t.x = q[0]; t.y = q[1]; t.yaw = Math.atan2(-dx, dy); t.dx = dx; t.dy = dy; }
+  function follow(t, l, s) { const f = at(l, Math.min(l.len, s)), b = at(l, Math.max(0, Math.min(l.len, s) - 6)), x = f[0] - b[0], y = f[1] - b[1], n = Math.hypot(x, y) || 1, dx = n > 1 ? x / n : f[2], dy = n > 1 ? y / n : f[3]; set(t, [f[0] - dx * HGV.L / 2, f[1] - dy * HGV.L / 2], dx, dy); }
+  function drive(t, dt, live, v) {
+    const S = Life.sim, w = t.way; t.hold -= dt;
+    if (t.car) {
+      const c = t.car; progress(t);
+      if (c.there) { t.car = null; t.s = w.len; return true; } if (c.dead || !S.cars.includes(c)) { t.car = null; t.hold = 1.5; }
+      else { const left = c.on.key === w.goal ? w.stop - c.s : 1e3, side = w.side * Math.max(0, Math.min(1, 1 - (left - 2) / 16)), out = w.side * Math.max(0, 1 - t.s / 14) * (t.yard ? 0 : 1), o = Math.max(side, out); set(t, [c.x + c.dy * o, c.y - c.dx * o], c.dx, c.dy);
+        if (c.off > 22) { const to = t.mode === 'heim' ? t.ship.from : t.ship.to, l = net(t.ship.from, t.ship.to), way = l && Traffic.route(l, [c.fx + c.dy, c.fy - c.dx], gate(to, t.mode === 'heim' ? 0 : t.ship.dest).at); c.off = 0; if (way) { t.way = way; t.s = 0; c.job = way; c.prog = 0; c.next = c.go ? c.next : null; GameMap.reroute(); } }
+        return false;
+      }
+    }
+    if (t.s >= w.len - 0.5) { t.s = w.len; return true; }
+    const q = at(w, t.s), near = live && S.lanes.length && Math.hypot(q[0] - S.mid[0], q[1] - S.mid[1]) < S.R * 0.86;
+    if (near && t.hold <= 0) { const c = S.addTruck(Object.assign({}, HGV), [q[0], q[1]], [q[2], q[3]], w, t.s); if (c) { c.v = Math.min(6, v); t.car = c; t.wait = 0; follow(t, w, t.s); return false; } t.wait = (t.wait || 0) + dt; if (t.wait < 12) { follow(t, w, t.s); return false; } }
+    t.s = Math.min(w.len, t.s + v * dt); follow(t, w, t.s); return false;
+  }
+  function park(t) { const w = t.way, q = at(w, w.len), o = w.side; set(t, [q[0] - q[2] * HGV.L / 2 + q[3] * o, q[1] - q[3] * HGV.L / 2 - q[2] * o], q[2], q[3]); const S = Life.sim; if (!t.stand || !S.parked.includes(t.stand)) { t.stand = { x: t.x, y: t.y, dx: t.dx, dy: t.dy, L: HGV.L, W: HGV.W }; S.parked.push(t.stand); } }
+  const LOAD = 8;
+  function step(dt, live) {
+    if (!Life.anchor || !world) return; const T = now();
+    for (const t of trucks.values()) {
+      const s = t.ship; if (!live && t.car) { progress(t); drop(t); }
+      if (t.mode === 'los') {
+        if (!t.way && !plan(t, s.from, s.to, s.dest)) { if (t.done) trucks.delete(t.id); continue; }
+        const passed = (T - s.t0) / 1000, all = (s.t1 - s.t0) / 1000; if (t.s < 0) { t.age = passed; t.s = passed <= LOAD ? 0 : Math.min(0.97, (passed - LOAD) / (all - LOAD)) * t.way.len; }
+        if (t.yard && t.s === 0 && t.age < LOAD && !t.done) { t.age += dt; follow(t, t.yard, 1 + Math.max(0, t.age - 3) / (LOAD - 3) * (t.yard.len - 1)); if (t.age >= LOAD) t.s = Math.min(5, t.way.len / 2); continue; }
+        const left = (s.t1 - T) / 1000, v = t.done ? 16 : Math.max(4, Math.min(20, (t.way.len - t.s) / Math.max(1, left))); if (drive(t, dt, live, v)) { t.mode = 'da'; t.age = 0; }
+      } else if (t.mode === 'da') {
+        if (!t.way && !plan(t, s.from, s.to, s.dest)) { if (t.done) trucks.delete(t.id); continue; } park(t); if (t.done) t.age += dt; if (t.done && t.age > 5) { drop(t); t.mode = 'heim'; t.way = null; t.retry = 0; t.s = 0; t.hold = 0; t.since = performance.now(); }
+      } else {
+        if (!t.way && !plan(t, s.to, s.from)) { trucks.delete(t.id); continue; }
+        if (t.s === 0 && !t.car && live) { const c = { x: t.x, y: t.y }; if (drive(t, dt, live, 9) === false && !t.car) { t.x = c.x; t.y = c.y; } continue; }
+        if (drive(t, dt, live, 9) || performance.now() - t.since > 400000) { drop(t); trucks.delete(t.id); }
+      }
+    }
+  }
+  function draw(add) { for (const t of trucks.values()) if (t.x !== undefined && t.way) { t.z += (Life.height(t.x, t.y) - t.z) * 0.2; add(t.x, t.y, t.z, t.yaw, t.color); } }
+  const where = (id) => { const t = trucks.get(id); return t && t.way && t.x !== undefined && Life.anchor ? Life.lngLat(t.x, t.y) : null; };
+  const trail = (id) => { const t = trucks.get(id); return t && t.way && t.mode === 'los' && Life.anchor ? t.way.pts.map((p) => Life.lngLat(p[0], p[1])) : null; };
+
+  function setWorld(w, id) { world = w; me = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; }); }
+  function start(m) { map = m; const look = () => { read(); settle(); }; map.on('idle', look); setInterval(look, 1500); }
+  return { roads, edge, near, start, setWorld, setShips, step, draw, where, trail, moved, busy: () => { for (const t of trucks.values()) if (t.way) return true; return false; }, set act(f) { act = f; }, get trucks() { return trucks; }, get tiles() { return tiles; } };
+})();

@@ -50,7 +50,7 @@ const GameMap = (() => {
         osm: { type: 'vector', url: TILES, attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Daten von <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
         firms: { type: 'geojson', data: empty }, models: { type: 'geojson', data: empty }, ghost: { type: 'geojson', data: empty }, ghostPoint: { type: 'geojson', data: empty },
         kinds: { type: 'geojson', data: empty, maxzoom: 14, tolerance: 0, buffer: 8 }, shops: { type: 'geojson', data: empty },
-        range: { type: 'geojson', data: empty }, routes: { type: 'geojson', data: empty }, ships: { type: 'geojson', data: empty },
+        depots: { type: 'geojson', data: empty }, range: { type: 'geojson', data: empty }, routes: { type: 'geojson', data: empty }, ships: { type: 'geojson', data: empty },
       },
       layers: [
         { id: 'sea', type: 'background', maxzoom: 6, paint: { 'background-color': '#4fabcb' } },
@@ -77,6 +77,7 @@ const GameMap = (() => {
         { id: 'places', type: 'symbol', source: 'osm', 'source-layer': 'place', minzoom: 10, maxzoom: 15.5, filter: ['in', ['get', 'class'], ['literal', ['village', 'suburb', 'quarter', 'neighbourhood', 'hamlet']]], layout: { 'text-field': ['coalesce', ['get', 'name:de'], ['get', 'name:latin'], ['get', 'name']], 'text-font': FONT, 'text-size': 13, 'text-max-width': 8 }, paint: { 'text-color': '#52697a', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
         { id: 'shops', type: 'symbol', source: 'shops', minzoom: 15.8, layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-size': ['interpolate', ['linear'], ['zoom'], 15.8, 0.5, 18, 0.72], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 16, ['literal', [0, -14]], 18, ['literal', [0, -70]], 20, ['literal', [0, -220]]], 'text-field': ['step', ['zoom'], '', 17.2, ['get', 'n']], 'text-font': FONT, 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true, 'text-max-width': 9 }, paint: { 'text-color': '#1d4f86', 'text-halo-color': '#fff', 'text-halo-width': 1.6 } },
         { id: 'firms', type: 'symbol', source: 'firms', layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 1, ['get', 's0'], 7, ['get', 's1'], 15, 1, 18, 0.75], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0, 0]], 17, ['literal', [0, -34]], 19, ['literal', [0, -130]], 20, ['literal', [0, -215]]], 'symbol-sort-key': ['get', 'k'], 'text-field': ['step', ['zoom'], '', 11, ['get', 'n']], 'text-font': FONT, 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true, 'text-max-width': 9 }, paint: { 'text-color': '#12324a', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
+        { id: 'depots', type: 'symbol', source: 'depots', minzoom: 12.5, layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 12.5, 0.45, 16, 0.8], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0, 0]], 17, ['literal', [0, -40]], 19, ['literal', [0, -150]]], 'text-field': ['step', ['zoom'], '', 14.5, ['get', 'n']], 'text-font': FONT, 'text-size': 12.5, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true }, paint: { 'text-color': '#12324a', 'text-halo-color': '#fff', 'text-halo-width': 1.8 } },
         { id: 'ships', type: 'symbol', source: 'ships', layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-size': ['get', 's'] } },
         { id: 'ghostPoint', type: 'symbol', source: 'ghostPoint', layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true } },
       ],
@@ -103,37 +104,6 @@ const GameMap = (() => {
     img.src = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="' + fg + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[icon] + '</svg>');
   }
 
-  // ---------- 3D-Modelle: Quader [x, y, Breite, Tiefe, von, bis, Farbe] in Metern, F = Firmenfarbe ----------
-  const rows = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
-  const shop = (w, d, h, extra) => [[0, 0, w, d, 0, h, '#fffaf0'], [0, 0, w + 1, d + 1, h, h + 1, 'F'], [0, -d / 2 - 1, w * 0.8, 2, 3, 3.5, 'F'], [0, -d / 2 - 0.2, w * 0.7, 0.6, 0.4, 2.8, '#8fd0e4'], ...(extra || [])];
-  const plant = (roof, extra) => [[0, 0, 44, 26, 0, 9, '#e9e3da'], ...rows(4, (i) => [[-16.5 + i * 11, 0, 5, 26.6, 9, 12, roof]]), [0, -13.4, 30, 1, 2, 5, 'F'], [27, 6, 5, 5, 0, 26, '#c9543f'], [27, 6, 5.4, 5.4, 21, 23, '#fff'], ...(extra || [])];
-  const field = (c1, c2) => rows(7, (i) => [[-27 + i * 9, 6, 8, 44, 0, i % 2 ? 1.2 : 1.8, i % 2 ? c1 : c2]]);
-  const barn = [[-14, -26, 18, 11, 0, 6, '#c9543f'], [-14, -26, 19, 7, 6, 8.5, '#7b3a30'], [-14, -26, 19, 3, 8.5, 10, '#7b3a30'], [6, -26, 7, 7, 0, 13, '#dfe5e8'], [6, -26, 5, 5, 13, 15, 'F']];
-  const tree = (x, y, s) => [[x, y, 1.4, 1.4, 0, 3, '#7a5335'], [x, y, 6 * s, 6 * s, 3, 7, '#3f8a4a'], [x, y, 3.6 * s, 3.6 * s, 7, 11 * s, '#4fa15a']];
-  const MODELS = {
-    eiswagen: [[0, 0, 7, 3.4, 0.7, 3.6, '#fff6f0'], [0, 0, 7.1, 3.5, 1.5, 2, 'F'], [4.4, 0, 2, 3.2, 0.7, 2.4, 'F'], [-0.5, -2.4, 4, 1.8, 3, 3.3, '#ff9eb5'], [-2.3, 0, 1.2, 3.6, 0, 1.2, '#333'], [3.4, 0, 1.2, 3.6, 0, 1.2, '#333'], [-1, 0, 1, 1, 3.6, 5.2, '#e0a458'], [-1, 0, 2, 2, 5.2, 7, '#ffc2d1']],
-    materialstand: [[0, 0, 9, 5, 0, 1.2, '#b98a5a'], [-4, -2, 0.5, 0.5, 0, 4, '#7a5335'], [4, -2, 0.5, 0.5, 0, 4, '#7a5335'], [-4, 2, 0.5, 0.5, 0, 4, '#7a5335'], [4, 2, 0.5, 0.5, 0, 4, '#7a5335'], [0, 0, 11, 7, 4, 4.8, 'F'], [-2, 0, 3, 3, 1.2, 2.6, '#d8a566'], [2, 0, 2.6, 3, 1.2, 2.2, '#8fa3ae']],
-    kiosk: shop(10, 8, 4), sneakerladen: shop(18, 14, 8, [[-2, 0, 7, 3, 9, 10.5, '#fff'], [2.5, 0, 3, 3, 9, 13, '#fff']]), supermarkt: shop(42, 28, 8, [[-26, -22, 5, 2.4, 0, 1.6, '#3b7dd8'], [-19, -22, 5, 2.4, 0, 1.6, '#ffc93c']]),
-    baumarkt: shop(46, 30, 10, [[27, 0, 6, 14, 0, 3, '#d8a566'], [27, 0, 5, 10, 3, 5, '#c58d4c']]), moebelhaus: shop(48, 34, 15, [[0, 0, 14, 8, 16, 19, '#ffc93c']]),
-    bauernhof: [...field('#e8c84f', '#d9b23c'), ...barn], milchhof: [[0, 6, 62, 44, 0, 0.4, '#8cc26a'], ...rows(6, (i) => [[-24 + i * 9, (i * 17) % 30 - 6, 3.4, 1.7, 0.4, 2.4, i % 2 ? '#fff' : '#4a3b34']]), ...barn],
-    baumwollfeld: [...field('#6fa85a', '#f7f7f2'), ...barn], forst: [...rows(14, (i) => tree(-26 + (i % 5) * 13, -8 + Math.floor(i / 5) * 15, 0.9 + (i % 3) * 0.25)), [0, -26, 14, 8, 0, 5, 'F'], [16, -26, 10, 4, 0, 3, '#c58d4c']],
-    kautschukplantage: [...rows(15, (i) => tree(-24 + (i % 5) * 12, -8 + Math.floor(i / 5) * 13, 1)), [0, -26, 16, 9, 0, 5, 'F']],
-    mine: [[0, 0, 60, 46, 0, 1, '#b08a68'], [-10, 6, 30, 26, 1, 6, '#8e6b50'], [-12, 7, 18, 15, 6, 12, '#7a5a43'], [18, -8, 3, 3, 0, 24, '#5d6b74'], [18, 2, 3, 3, 0, 24, '#5d6b74'], [18, -3, 5, 15, 24, 27, 'F'], [18, -18, 12, 8, 0, 6, '#dfe5e8']],
-    stromspeicher: [[0, 0, 26, 17, 0, 0.3, '#cfd3cd'], [-3, -2, 4.6, 10, 0.3, 3.5, '#fff'], [3, -2, 4.6, 10, 0.3, 3.5, '#fff'], [9, -2, 4.6, 10, 0.3, 3.5, '#fff'], [-9.6, -1, 5.2, 7, 0.3, 4.6, 'F']],
-    brunnen: [[0, 0, 4, 4, 0, 1.3, '#a9a79d'], [0, 0, 5, 4, 4, 5, 'F']],
-    solarpark: rows(5, (r) => rows(5, (i) => [[-28 + i * 14, -24 + r * 12, 11.5, 6, 1.2, 1.8, '#1f4e8c'], [-28 + i * 14, -24 + r * 12, 1, 1, 0, 1.2, '#9aa7af']])).concat([[36, -22, 5, 5, 0, 4, 'F']]),
-    windpark: rows(3, (i) => { const x = -45 + i * 45, y = i % 2 ? 14 : -10; return [[x, y, 4, 4, 0, 50, '#f4f7f8'], [x, y, 3, 3, 50, 84, '#f4f7f8'], [x, y, 5, 8, 84, 88, 'F'], [x, y - 5, 2.4, 1, 88, 122, '#fff'], [x - 13, y - 5, 26, 1, 76, 78.5, '#fff'], [x + 13, y - 5, 26, 1, 76, 78.5, '#fff']]; }),
-    wasserwerk: [[-15, 10, 22, 22, 0, 3, '#dfe5e8'], [-15, 10, 18, 18, 3, 3.3, '#3fa7d0'], [14, 10, 22, 22, 0, 3, '#dfe5e8'], [14, 10, 18, 18, 3, 3.3, '#3fa7d0'], [0, -14, 34, 12, 0, 8, '#fffaf0'], [0, -14, 35, 13, 8, 9, 'F'], [27, -14, 9, 9, 0, 18, '#8fd0e4']],
-    eisfabrik: plant('#ff9eb5'), weberei: plant('#8b77c9'), lebensmittelfabrik: plant('#f0a840'), stahlwerk: plant('#5d6b74', [[36, -5, 6, 6, 0, 34, '#5d6b74'], [36, -5, 6.4, 6.4, 34, 35.5, '#ff7a3c']]), sneakerfabrik: plant('#34b3a0'), moebelfabrik: plant('#b98a5a'),
-    lager: [[0, 0, 40, 24, 0, 9, '#dbe3e8'], [0, 0, 41, 25, 9, 10.2, 'F'], ...rows(4, (i) => [[-14 + i * 9.4, -12.4, 6, 0.8, 0, 5, '#5d6b74']]), [-10, -20, 10, 3, 0, 4, '#3b7dd8'], [6, -20, 10, 3, 0, 4, '#ffc93c']],
-  };
-  function boxes(type, pos, color, level, ghost) {
-    const kx = 1 / (111320 * Math.cos(pos[1] * Math.PI / 180)), ky = 1 / 110540, z = 1 + ((level || 1) - 1) * 0.09;
-    return MODELS[type].map(([x, y, w, d, b, h, c]) => {
-      const X0 = pos[0] + (x - w / 2) * z * kx, X1 = pos[0] + (x + w / 2) * z * kx, Y0 = pos[1] + (y - d / 2) * z * ky, Y1 = pos[1] + (y + d / 2) * z * ky;
-      return { type: 'Feature', properties: { b: b * z, h: h * z, c: ghost ? color : c === 'F' ? color : c }, geometry: { type: 'Polygon', coordinates: [[[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1], [X0, Y0]]] } };
-    });
-  }
   function house(h, color) {
     const n = h.ring.length, cx = h.ring.reduce((s, p) => s + p[0], 0) / n, cy = h.ring.reduce((s, p) => s + p[1], 0) / n, g = h.ring.map((p) => [cx + (p[0] - cx) * 1.03, cy + (p[1] - cy) * 1.03]);
     return { type: 'Feature', properties: { b: 0, h: h.height + 0.8, c: color }, geometry: { type: 'Polygon', coordinates: [g] } };
@@ -146,8 +116,9 @@ const GameMap = (() => {
       const own = b.owner === me, npc = b.owner === E.NPC, c = npc ? KIND.gewerbe : colors[b.owner];
       return { type: 'Feature', properties: { id: b.id, n: b.name, k: own ? 3 : npc ? 1 : 2, s0: own ? 0.75 : npc ? 0.32 : 0.5, s1: own ? 0.95 : npc ? 0.6 : 0.8, icon: (b.sale && !own ? 'sale|' : 'pin|') + E.TYPES[b.type].icon + '|' + c }, geometry: { type: 'Point', coordinates: b.pos } };
     })));
-    feed('models', fc(w.buildings.flatMap((b) => { const c = b.owner === E.NPC ? KIND.gewerbe : colors[b.owner]; return b.house ? [house(b.house, c)] : Life.has(b.type) ? [] : boxes(b.type, b.pos, c, b.level); })));
-    Life.setWorld(w, myId); if (kindsOn) paintKinds();
+    feed('models', fc(w.buildings.flatMap((b) => { const c = b.owner === E.NPC ? KIND.gewerbe : colors[b.owner]; return b.house ? [house(b.house, c)] : []; })));
+    feed('depots', fc((w.depots || []).filter((d) => d.set).map((d) => ({ type: 'Feature', properties: { id: d.id, n: E.DEPOTS[d.n].name, icon: 'pin|warehouse|' + E.DEPOTS[d.n].color }, geometry: { type: 'Point', coordinates: d.pos } }))));
+    Cargo.setWorld(w, myId); Life.setWorld(w, myId); if (kindsOn) paintKinds();
   }
   /** Gibt Daten nur weiter, wenn sich etwas geändert hat. Jede Weitergabe kostet spürbar Rechenzeit. */
   const fed = {}; function feed(id, data) { const k = JSON.stringify(data); if (fed[id] === k) return false; fed[id] = k; map.getSource(id).setData(data); return true; }
@@ -160,10 +131,11 @@ const GameMap = (() => {
     return [Math.atan2(y, x) / R, Math.atan2(z, Math.hypot(x, y)) / R];
   }
   function setShips(list, now) {
-    offset = now - Date.now();
+    offset = now - Date.now(); Cargo.setShips(list, now);
     const key = list.map((s) => s.id).join(); if (key !== setShips.key) {
       setShips.key = key;
       map.getSource('routes').setData(fc(list.filter((s) => s.owner === me).map((s) => {
+        const road = s.road && Cargo.trail(s.id); if (road) return { type: 'Feature', properties: { c: colors[me] || '#d93a26' }, geometry: { type: 'LineString', coordinates: road } };
         const n = Math.max(2, Math.min(48, Math.ceil(E.distKm(s.from, s.to) / 150))), line = [];
         for (let i = 0; i <= n; i++) { const p = arc(s.from, s.to, i / n), l = line[i - 1]; if (l) { while (p[0] - l[0] > 180) p[0] -= 360; while (p[0] - l[0] < -180) p[0] += 360; } line.push(p); }
         return { type: 'Feature', properties: { c: colors[me] || '#d93a26' }, geometry: { type: 'LineString', coordinates: line } };
@@ -171,12 +143,13 @@ const GameMap = (() => {
     }
     ships = list;
   }
+  const reroute = () => { setShips.key = null; setTimeout(() => setShips(ships, Date.now() + offset), 0); };
   let hadShips = false;
   function moveShips() {
     if (!ships.length && !hadShips) return;
     const now = Date.now() + offset, z = map.getZoom(); if (hadShips && z > 9 && now - moveShips.at < 1500) return; moveShips.at = now;   // nah dran sieht man sie kaum, kosten aber viel
     hadShips = ships.length > 0;
-    feed('ships', fc(ships.filter((s) => s.t1 > now).map((s) => ({ type: 'Feature', properties: { s: s.owner === me ? 1 : 0.7, icon: 'dot|' + (E.distKm(s.from, s.to) > 1200 ? 'plane' : 'truck') + '|' + (colors[s.owner] || NPC_COLOR) }, geometry: { type: 'Point', coordinates: arc(s.from, s.to, Math.min(1, Math.max(0, (now - s.t0) / (s.t1 - s.t0)))).map((v) => Math.round(v * 2 ** z * 3) / (2 ** z * 3)) } }))));
+    feed('ships', fc(ships.filter((s) => s.t1 > now && !(s.road && z > 16 && Life.on)).map((s) => ({ type: 'Feature', properties: { s: s.owner === me ? 1 : 0.7, icon: 'dot|' + (E.distKm(s.from, s.to) > 1200 ? 'plane' : 'truck') + '|' + (colors[s.owner] || NPC_COLOR) }, geometry: { type: 'Point', coordinates: ((s.road && Cargo.where(s.id)) || arc(s.from, s.to, Math.min(1, Math.max(0, (now - s.t0) / (s.t1 - s.t0))))).map((v) => Math.round(v * 2 ** z * 3) / (2 ** z * 3)) } }))));
   }
 
   // ---------- Wohnhäuser, Firmen und öffentliche Gebäude ----------
@@ -240,7 +213,7 @@ const GameMap = (() => {
     try { const fp = E.footprint(raw, at); return fp && { pos: at, house: raw, size: fp.size, area: fp.area, height: fp.height, ring: fp.ring }; } catch (e) { return null; }
   }
   function ghost(o) {
-    map.getSource('ghost').setData(o ? fc(o.house ? [house(o.house, o.color)] : o.type ? boxes(o.type, o.pos, o.color, 1, true) : []) : empty);
+    map.getSource('ghost').setData(o ? fc(o.house ? [house(o.house, o.color)] : []) : empty); Life.ghost(o && !o.house && o.type ? o : null);
     map.getSource('ghostPoint').setData(o && o.icon ? fc([{ type: 'Feature', properties: { icon: 'pin|' + o.icon + '|' + o.color }, geometry: { type: 'Point', coordinates: o.pos } }]) : empty);
   }
 
@@ -248,6 +221,17 @@ const GameMap = (() => {
   function blocked(pos) {
     const p = map.project(pos), f = map.queryRenderedFeatures([[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]], { layers: ['houses', 'water', 'river', 'walkway', 'street', 'main', 'primary', 'motorway', 'rail'] })[0];
     return !f ? '' : f.layer.id === 'houses' ? 'Hier steht ein Haus.' : f.layer.id === 'water' || f.layer.id === 'river' ? 'Hier ist Wasser.' : 'Hier ist eine Straße oder ein Gleis.';
+  }
+  /** Prüft die ganze Fläche eines Gebäudes. Leer = passt. */
+  function clash(type, pos) {
+    if (map.getZoom() < 15) return ''; const [w, d] = Buildings.half(type), kx = 1 / (111320 * Math.cos(pos[1] * Math.PI / 180)), ky = 1 / 110540, n = w > 8 ? 4 : 1;
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const why = blocked([pos[0] + (i / n * 2 - 1) * w * kx, pos[1] + (j / n * 2 - 1) * d * ky]); if (why) return why; } return '';
+  }
+  /** Ein Tipp auf das Gebäude selbst zählt wie ein Tipp auf seinen Pin. */
+  function touched(pos) {
+    if (!world || map.getZoom() < 15) return null; const kx = 111320 * Math.cos(pos[1] * Math.PI / 180), on = (p, w, d) => Math.abs(pos[0] - p[0]) * kx < w && Math.abs(pos[1] - p[1]) * 110540 < d;
+    const b = world.buildings.find((x) => (!x.house && on(x.pos, ...Buildings.half(x.type))) || (x.units || []).some((u) => on([u[1], u[2]], 4, 4))); if (b) return { layer: { id: 'firms' }, properties: { id: b.id } };
+    const d = (world.depots || []).find((x) => x.set && on(x.pos, 22 * x.k, 22 * x.k)); return d ? { layer: { id: 'depots' }, properties: { id: d.id } } : null;
   }
   function range(pos, km) {
     const kx = km / (111.32 * Math.cos((pos ? pos[1] : 0) * Math.PI / 180)), ky = km / 110.54;
@@ -262,9 +246,9 @@ const GameMap = (() => {
     map.on('error', (e) => { if (e.sourceId === 'osm' || /openfreemap/.test(String(e.error && (e.error.url || e.error.message)))) { if (tilesOk) { tilesOk = false; opts.onTilesFail(); } } else console.warn('Karte:', e.error && e.error.message); });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
     map.on('click', (e) => {
-      const hit = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['firms'] }).sort((a, b) => b.properties.k - a.properties.k)[0];
-      const l = e.lngLat.wrap(), pos = [l.lng, l.lat];
-      onPick({ pos, firm: hit && hit.properties.id, house: map.getZoom() >= 13.5 ? knownHouse(e.point) || houseAt(e.point, pos) : null });
+      const pin = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['firms', 'depots'] }).sort((a, b) => (b.properties.k || 0) - (a.properties.k || 0))[0];
+      const l = e.lngLat.wrap(), pos = [l.lng, l.lat], house = map.getZoom() >= 13.5 ? knownHouse(e.point) || houseAt(e.point, pos) : null, hit = pin || !house && touched(pos);
+      onPick({ pos, firm: hit && hit.layer.id === 'firms' && hit.properties.id, depot: hit && hit.layer.id === 'depots' && hit.properties.id, house });
     });
     map.on('mousemove', 'firms', () => { map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', 'firms', () => { map.getCanvas().style.cursor = ''; });
@@ -283,5 +267,5 @@ const GameMap = (() => {
     if (on && !map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>' });
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.2 } : null);
   }
-  return { KIND, kinds, get kindsOn() { return kindsOn; }, init, blocked, range, setWorld, setShips, ghost, fly, idle, terrain, get map() { return map; } };
+  return { KIND, kinds, clash, get kindsOn() { return kindsOn; }, init, blocked, range, setWorld, setShips, reroute, ghost, fly, idle, terrain, get map() { return map; } };
 })();

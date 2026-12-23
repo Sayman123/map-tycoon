@@ -117,6 +117,40 @@ const Models = (() => {
     if (kind === 'taxi') m.box(0, -0.25, top + 0.02, 0.5, 0.16, 0.14, '#ffd23c');
     return m;
   }
+  /** Lieferwagen mit Kofferaufbau, 7,8 m lang, fährt Richtung +y. */
+  function lorry(low) {
+    const m = new Mesh(), dark = '#23262b', n = low ? 8 : 18;
+    m.box(0, -0.2, 0.55, 1.0, 7.2, 0.22, '#3a3f46');
+    loft(m, [[-3.9, 1.2, 0.95, 3.3, 0.1], [-3.8, 1.25, 0.9, 3.36, 0.12], [1.5, 1.25, 0.9, 3.36, 0.12], [1.62, 1.2, 0.95, 3.3, 0.1]], '#fbfbf8'); loft(m, [[-3.6, 1.262, 1.25, 1.75, 0.05], [1.3, 1.262, 1.25, 1.75, 0.05]], 'T');
+    loft(m, [[1.72, 1.08, 0.5, 2.5, 0.16], [2.5, 1.12, 0.46, 2.56, 0.2], [2.95, 1.12, 0.45, 2.42, 0.22], [3.5, 1.1, 0.45, 1.62, 0.18], [3.85, 1.04, 0.5, 1.4, 0.14]], 'T');
+    m.lean(3.25, 2, 0.6, (q) => q.box(0, 3.27, 1.52, 1.92, 0.05, 0.98, 'G')); for (const s of [-1, 1]) m.box(s * 1.115, 2.62, 1.45, 0.03, 0.75, 0.72, 'G').box(s * 0.78, 3.86, 0.78, 0.36, 0.08, 0.2, '#fdf8e0').box(s * 0.95, -3.93, 0.98, 0.18, 0.05, 0.28, '#d3271f').box(s * 1.32, 2.95, 1.5, 0.12, 0.1, 0.42, dark);
+    m.box(0, 3.88, 0.6, 1.1, 0.05, 0.16, dark).box(0, -3.92, 1.0, 2.2, 0.04, 2.15, '#dfe3e2').box(0, -3.95, 1.0, 0.04, 0.03, 2.15, '#9aa3a6'); loft(m, [[1.7, 0.95, 2.45, 2.7, 0.1], [2.2, 0.95, 2.45, 3.25, 0.2], [2.35, 0.9, 2.45, 2.6, 0.05]], '#fbfbf8');
+    for (const y of [-2.5, 2.75]) for (const s of [-1, 1]) { m.cyl('x', s > 0 ? 0.82 : -1.16, y, 0.48, 0.48, 0.48, 0.34, dark, n); if (!low) m.cyl('x', s > 0 ? 1.12 : -1.19, y, 0.48, 0.26, 0.24, 0.06, '#dfe3e6', 14).cyl('x', s > 0 ? 1.17 : -1.23, y, 0.48, 0.1, 0.09, 0.05, 'T', 10); }
+    return m;
+  }
+  /** Tonnendach aus vielen schmalen Streifen, Achse entlang x. */
+  function vault(m, x, y, z, w, d, rise, color, n = 14) {
+    const c = hex(color), R = (d * d / 4 + rise * rise) / (2 * rise), a0 = Math.asin(d / 2 / R), p = (i) => { const a = -a0 + 2 * a0 * i / n; return [y + Math.sin(a) * R, z + Math.cos(a) * R - R + rise, Math.sin(a), Math.cos(a)]; };
+    for (let i = 0; i < n; i++) { const a = p(i), b = p(i + 1); m.quad([x - w / 2, a[0], a[1]], [x + w / 2, a[0], a[1]], [x + w / 2, b[0], b[1]], [x - w / 2, b[0], b[1]], [[0, a[2], a[3]], [0, a[2], a[3]], [0, b[2], b[3]], [0, b[2], b[3]]], c); for (const s of [-1, 1]) m.tri([x + s * w / 2, y, z], [x + s * w / 2, a[0], a[1]], [x + s * w / 2, b[0], b[1]], [[s, 0, 0], [s, 0, 0], [s, 0, 0]], c); }
+    return m;
+  }
+  const bush = (m, x, y, s) => m.ball(x, y, 0.55 * s, 0.8 * s, '#5c9a4e', 10, 0.85).ball(x + 0.55 * s, y + 0.2 * s, 0.45 * s, 0.6 * s, '#6fae5a', 9, 0.85);
+  const leafTree = (m, x, y, s, c) => { m.cyl('z', x, y, 0, 0.22 * s, 0.13 * s, 2.6 * s, '#7a5a3c', 8).ball(x, y, 3.7 * s, 1.75 * s, c || '#5c9a4e', 12, 0.95).ball(x + 0.95 * s, y + 0.4 * s, 3.2 * s, 1.15 * s, '#6fae5a', 10).ball(x - 0.85 * s, y - 0.5 * s, 3.3 * s, 1.2 * s, '#4f8c46', 10).ball(x + 0.1 * s, y - 0.2 * s, 4.7 * s, 1.15 * s, '#79b863', 10); return m; };
+
+  /** Großlager: Halle mit Rolltoren, Büro mit Glasfront, Hof mit parkenden LKW. Die Straße liegt bei +y. */
+  function depot() {
+    const m = new Mesh(); m.box(0, 0, 0, 58, 42, 0.14, '#b9bcbd').box(0, 10.6, 0.14, 57, 20, 0.03, '#94999d');
+    m.box(0, -10, 0.14, 54, 20, 10.4, '#eef0ee').box(0, -10, 0.14, 54.1, 20.1, 1.1, '#aab2b7').box(0, -10, 8.5, 54.16, 20.16, 1.5, 'T').box(0, -10, 10.5, 54.6, 20.6, 0.35, '#d5dadb');
+    for (let i = 0; i < 27; i++) m.box(-26 + i * 2, 0.06, 1.3, 0.09, 0.12, 7.1, '#dbe0df');
+    for (let i = 0; i < 4; i++) vault(m, -18.5 + i * 12.4, -10, 10.8, 5, 14, 1.3, '#bfe0ec'); for (let i = 0; i < 3; i++) m.box(-12.3 + i * 12.4, -14, 10.85, 3, 3, 1.3, '#c9cfd1').cyl('z', -12.3 + i * 12.4, -14, 12.1, 1.05, 1.05, 0.25, '#7f8c94', 16);
+    for (let i = 0; i < 7; i++) { const x = -22.5 + i * 5; m.box(x, 0.25, 1.1, 3.6, 0.3, 4.2, '#52616b').box(x, 0.45, 1.2, 3, 0.1, 3.8, i % 3 ? '#f4f5f3' : '#cdd4d6'); for (let k = 1; k < 5; k++) m.box(x, 0.52, 1.2 + k * 0.75, 3, 0.03, 0.05, '#b5bdc0'); m.box(x, 0.8, 0.2, 3.2, 1.2, 0.95, '#3a4148').box(x, 0.6, 5.2, 4, 1.3, 0.16, 'T').cyl('z', x - 2.2, 1.7, 0.14, 0.13, 0.13, 1, '#ffc93c', 8).cyl('z', x + 2.2, 1.7, 0.14, 0.13, 0.13, 1, '#ffc93c', 8); }
+    loft(m, [[-7.5, 5.6, 0.1, 7.4, 0.3], [2.6, 5.6, 0.1, 7.4, 0.3]].map(([y, w, a, b, r]) => [y, w, a, b, r]), '#fbfaf5', 21); for (const z of [1.1, 4.4]) m.box(21, 2.62, z, 10.2, 0.08, 2.3, 'G').box(26.62, -2, z, 0.08, 8, 2.3, 'G'); m.box(21, 3.4, 3.5, 5, 1.9, 0.18, 'T').box(21, -2.4, 7.4, 11.4, 10.4, 0.3, 'T');
+    m.box(-12, 0.2, 6.4, 12, 0.3, 1.8, '#ffffff'); for (let i = 0; i < 4; i++) m.box(-16 + i * 2.7, 0.4, 6.8, 1.7, 0.1, 1, 'T');
+    const lkw = (x, y) => { const t = lorry(true); for (let i = 0; i < t.v.length; i += 10) m.v.push(t.v[i] + x, t.v[i + 1] + y, t.v[i + 2] + 0.16, ...t.v.slice(i + 3, i + 10)); }; for (const x of [-22.5, -12.5, 7.5]) lkw(x, 5.6);
+    for (let i = 0; i < 8; i++) m.box(-25 + i * 5, 6, 0.18, 0.14, 8.5, 0.01, '#f4f4f0'); for (const [x, y] of [[-27, 19], [27, 19], [27, 12], [-27, 13]]) leafTree(m, x, y, 1.15); for (let i = 0; i < 6; i++) bush(m, 12 + i * 2.3, 19.6, 0.9);
+    m.cyl('z', -9.5, 20, 0.14, 0.18, 0.18, 7, '#7f8c94', 10).box(-9.5, 20, 5.8, 5, 0.4, 2.4, 'T').box(-9.5, 20.24, 6.3, 3.6, 0.06, 0.5, '#ffffff').box(-9.5, 20.24, 7.1, 2.4, 0.06, 0.4, '#ffffff');
+    for (const [x, y, c] of [[14, 9, '#c58d4c'], [15.6, 9.2, '#d8a566'], [14.7, 10.8, '#c58d4c']]) for (let k = 0; k < 2; k++) m.box(x, y, 0.16 + k * 1.1, 1.3, 1.1, 1.0, c); return m;
+  }
   const CARS = ['limousine', 'kompakt', 'suv', 'transporter', 'taxi'];
 
   // ---------- Stromanlagen: je drei Stufen Solar und Wind. Panels schauen nach Süden (-y). ----------
@@ -202,11 +236,11 @@ const Models = (() => {
   /** Kleines Bild eines Modells für die Oberfläche: schräg von vorne, hintere Flächen zuerst gemalt. */
   function picture(k, paint) {
     const id = k + paint; if (pictures[id]) return pictures[id];
-    const m = (UNITS[k] || storage)(), v = m.v, S = 432, cv = document.createElement('canvas'), g = cv.getContext('2d'), a = -0.55, sa = Math.sin(a), ca = Math.cos(a), up = 0.42, su = Math.sin(up), cu = Math.cos(up), T = hex(paint), faces = [];
+    const m = (UNITS[k] || (typeof Buildings !== 'undefined' && Buildings.LIST[k]) || { lkw: lorry, depot, eiswagen: iceTruck, brunnen: well }[k] || storage)(), v = m.v, S = 432, cv = document.createElement('canvas'), g = cv.getContext('2d'), a = -0.55, sa = Math.sin(a), ca = Math.cos(a), up = 0.42, su = Math.sin(up), cu = Math.cos(up), T = hex(paint), faces = [];
     const cam = (x, y, z) => { const r = x * ca - y * sa, d = x * sa + y * ca; return [r, -(z * cu + d * su), d * cu - z * su]; };
     const low = m.pivot ? m.pivot * 0.42 : -1; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     for (let i = 0; i < v.length; i += 30) {
-      const P = [0, 10, 20].map((o) => cam(v[i + o], v[i + o + 1], v[i + o + 2])), n = [v[i + 3], v[i + 4], v[i + 5]], c = v[i + 6] < 0 ? T : [v[i + 6], v[i + 7], v[i + 8]];
+      const P = [0, 10, 20].map((o) => cam(v[i + o], v[i + o + 1], v[i + o + 2])), n = [v[i + 3], v[i + 4], v[i + 5]], c = v[i + 6] === -4 ? [0.56, 0.78, 0.87] : v[i + 6] < 0 ? T : [v[i + 6], v[i + 7], v[i + 8]];
       const l = 0.6 + 0.14 * n[2] + 0.36 * Math.max(0, -0.42 * n[0] - 0.6 * n[1] + 0.68 * n[2]); faces.push([P, c.map((q) => Math.min(255, q * l * 255))]);
       for (let o = 0; o < 30; o += 10) if (v[i + o + 2] >= low) { const p = P[o / 10]; x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
     }
@@ -223,5 +257,5 @@ const Models = (() => {
     return pictures[id] = out.toDataURL();
   }
 
-  return { UNITS, picture, hex, shadow, Mesh, iceTruck, person, PEOPLE, car, CARS, storage, well, front };
+  return { UNITS, picture, hex, shadow, Mesh, iceTruck, person, PEOPLE, car, CARS, lorry, depot, vault, bush, leafTree, loft, storage, well, front };
 })();

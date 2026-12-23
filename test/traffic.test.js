@@ -25,6 +25,21 @@ test('Fußgänger laufen auf Gehwegen, kommen voran und bilden keine Haufen', ()
   assert.ok(onRoad / n < 0.02, 'auf der Fahrbahn ' + onRoad / n); const still = was.filter(([w, x, y]) => Math.hypot(w.x - x, w.y - y) < 3).length; assert.ok(still < 12, 'stehen geblieben ' + still);
   for (const w of S.walkers) assert.ok(S.walkers.filter((o) => Math.hypot(o.x - w.x, o.y - w.y) < 1.5).length < 8);
 });
+test('Fußgänger laufen nie durch Autos und starten nicht auf der Straße', () => {
+  const S = new T.Sim(rnd); S.setRoads(town(), [0, 0], 320); let inside = 0, n = 0, born = 0; const seen = new Set();
+  for (let i = 0; i < 60 * 150; i++) { fill(S, 90, 200); for (const w of S.walkers) if (!seen.has(w)) { seen.add(w); if (S.asphalt([w.x, w.y])) born++; } S.step(1 / 60); if (i % 30 === 0) for (const w of S.walkers) { n++; for (const c of S.cars) { const x = w.x - c.x, y = w.y - c.y; if (Math.abs(x * c.dx + y * c.dy) < c.L / 2 - 0.1 && Math.abs(x * c.dy - y * c.dx) < 0.9) inside++; } } }
+  console.log('in Autos', inside, 'von', n, ' auf der Straße gestartet', born); assert.equal(born, 0); assert.ok(inside / n < 0.0005, String(inside / n));
+});
+test('Autos und Leute sind nach dem Weggehen und Zurückkommen noch dieselben', () => {
+  const S = new T.Sim(rnd); S.setRoads(town(), [0, 0], 320); fill(S, 60, 100); for (let i = 0; i < 300; i++) S.step(1 / 60); const cars = new Set(S.cars), people = new Set(S.walkers);
+  S.setRoads([], [900, 0], 320); assert.equal(S.cars.length, 0); S.setRoads(town(), [0, 0], 320); const a = S.cars.filter((c) => cars.has(c)).length / cars.size, b = S.walkers.filter((w) => people.has(w)).length / people.size;
+  console.log('wieder da: Autos', a.toFixed(2), 'Leute', b.toFixed(2)); assert.ok(a > 0.8 && b > 0.85, a + ' ' + b); for (let i = 0; i < 600; i++) S.step(1 / 60);
+});
+test('LKW findet seinen Weg durch den Verkehr und hält am Ziel', () => {
+  const S = new T.Sim(rnd); S.setRoads(town(), [0, 0], 320); fill(S, 50, 60); const r = T.route(S.lanes, [-262, 88], [188, -170]); assert.ok(r && r.len > 400 && r.len < 1100, r && r.len);
+  const q = T.at(r, 0, [0, 0, 0, 0]); let c = null; for (let i = 0; i < 600 && !c; i++) { c = S.addTruck({ L: 8.2, W: 1.25 }, [q[0], q[1]], [q[2], q[3]], r); S.step(1 / 60); } assert.ok(c); let i = 0; while (!c.there && !c.dead && i++ < 60 * 240) S.step(1 / 60);
+  assert.ok(c.there, 'nicht angekommen'); const e = r.pts[r.pts.length - 1]; assert.ok(Math.hypot(c.fx - e[0], c.fy - e[1]) < 3); console.log('LKW', r.len.toFixed(0), 'm in', (i / 60).toFixed(0), 's');
+});
 test('Neues Kartenstück: Wartende und Laufende überleben, nichts stürzt ab', () => {
   const S = new T.Sim(rnd); S.setRoads(town(), [0, 0], 320); fill(S, 60, 100); S.walkers[0].l = null; S.walkers[0].wait = 2; for (let i = 0; i < 600; i++) S.step(1 / 60);
   const c = S.cars.length; S.setRoads(town(), [40, 0], 320); assert.ok(S.cars.length > c * 0.9); for (let i = 0; i < 600; i++) S.step(1 / 60); S.setRoads([], [900, 0], 320); for (let i = 0; i < 60; i++) S.step(1 / 60);
