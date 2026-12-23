@@ -1,0 +1,222 @@
+/* Karte: echte Welt aus OpenStreetMap (über OpenFreeMap, kostenlos und ohne Schlüssel)
+   plus die Firmen, Transporte und 3D-Modelle des Spiels. */
+'use strict';
+const GameMap = (() => {
+  const E = Engine, FONT = ['Rubik,Arial,sans-serif'], TILES = 'https://tiles.openfreemap.org/planet';
+  const NPC_COLOR = '#6d7f8a', empty = { type: 'FeatureCollection', features: [] };
+  const fc = (features) => ({ type: 'FeatureCollection', features });
+  let map, world = { buildings: [], players: [] }, colors = {}, ships = [], me = null, offset = 0, onPick = () => {}, tilesOk = true;
+
+  // ---------- Hintergrundkarte ----------
+  const LAND = ['#dfe8b9', '#d3e2ae', '#e8e6b6', '#cfe0bd', '#e3dcae'];
+  function landData() {
+    return fc(E.GEO.land.map((c, i) => ({ type: 'Feature', properties: { c: LAND[i * 7 % LAND.length] }, geometry: { type: 'MultiPolygon', coordinates: c } })));
+  }
+  function labelData() {
+    const f = E.GEO.cities.map((c) => ({ type: 'Feature', properties: { n: c[0], p: c[3], z: c[3] > 5e6 ? 2.5 : c[3] > 1.5e6 ? 3.6 : c[3] > 5e5 ? 4.8 : c[3] > 1e5 ? 6 : 7.5 }, geometry: { type: 'Point', coordinates: [c[1], c[2]] } }));
+    E.GEO.land.forEach((mp, i) => {
+      let best = null, big = 0;
+      for (const poly of mp) {
+        const r = poly[0]; let a = 0, x = 0, y = 0;
+        for (let k = 0, j = r.length - 1; k < r.length; j = k++) { const q = r[j][0] * r[k][1] - r[k][0] * r[j][1]; a += q; x += (r[j][0] + r[k][0]) * q; y += (r[j][1] + r[k][1]) * q; }
+        if (Math.abs(a) > big) { big = Math.abs(a); best = [x / (3 * a), y / (3 * a)]; }
+      }
+      if (big > 0.6) f.push({ type: 'Feature', properties: { n: E.GEO.countries[i][0], country: 1, p: big, z: big > 250 ? 1.2 : big > 60 ? 2.4 : 3.8 }, geometry: { type: 'Point', coordinates: best } });
+    });
+    return fc(f);
+  }
+  const road = (id, cls, color, w, minzoom) => ({ id, type: 'line', source: 'osm', 'source-layer': 'transportation', minzoom, filter: ['in', ['get', 'class'], ['literal', cls]], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], minzoom - 1, 0.4, 14, w, 19, w * (id === 'path' ? 5 : 14)] } });
+  const area = (id, layer, cls, color, minzoom) => ({ id, type: 'fill', source: 'osm', 'source-layer': layer, minzoom, filter: ['in', ['get', 'class'], ['literal', cls]], paint: { 'fill-color': color } });
+
+  function style() {
+    return {
+      version: 8, projection: { type: 'globe' },
+      sky: { 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.9, 5, 0.6, 8, 0] },
+      light: { anchor: 'viewport', color: '#fff7e6', intensity: 0.35, position: [1.3, 200, 35] },
+      sources: {
+        land: { type: 'geojson', data: landData(), attribution: 'Natural Earth' },
+        labels: { type: 'geojson', data: labelData() },
+        osm: { type: 'vector', url: TILES, attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Daten von <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
+        firms: { type: 'geojson', data: empty }, models: { type: 'geojson', data: empty }, ghost: { type: 'geojson', data: empty }, ghostPoint: { type: 'geojson', data: empty },
+        range: { type: 'geojson', data: empty }, routes: { type: 'geojson', data: empty }, ships: { type: 'geojson', data: empty },
+      },
+      layers: [
+        { id: 'sea', type: 'background', maxzoom: 6, paint: { 'background-color': '#4fabcb' } },
+        { id: 'ground', type: 'background', minzoom: 6, paint: { 'background-color': '#e6ebc6' } },
+        { id: 'land', type: 'fill', source: 'land', maxzoom: 6, paint: { 'fill-color': ['get', 'c'] } },
+        area('wood', 'landcover', ['wood'], '#b5d294', 6), area('grass', 'landcover', ['grass', 'farmland'], '#d2e4a8', 7), area('ice', 'landcover', ['ice'], '#f4fafc', 6), area('sand', 'landcover', ['sand'], '#f3e3a9', 6),
+        area('living', 'landuse', ['residential', 'suburb', 'neighbourhood'], '#ece7d6', 8), area('work', 'landuse', ['commercial', 'retail', 'industrial'], '#e6dcd6', 9),
+        { id: 'park', type: 'fill', source: 'osm', 'source-layer': 'park', minzoom: 10, paint: { 'fill-color': '#bcdb98', 'fill-opacity': 0.6 } },
+        { id: 'river', type: 'line', source: 'osm', 'source-layer': 'waterway', minzoom: 7, paint: { 'line-color': '#4fabcb', 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 7, 0.6, 18, 10] } },
+        { id: 'water', type: 'fill', source: 'osm', 'source-layer': 'water', minzoom: 6, paint: { 'fill-color': '#4fabcb' } },
+        road('path', ['path', 'track'], '#ddd6bb', 0.7, 14), road('street', ['minor', 'service'], '#ffffff', 2, 12), road('main', ['secondary', 'tertiary'], '#ffffff', 3.4, 9), road('primary', ['primary', 'trunk'], '#ffe08a', 4.2, 7), road('motorway', ['motorway'], '#f7ab4f', 5, 6),
+        { id: 'rail', type: 'line', source: 'osm', 'source-layer': 'transportation', minzoom: 11, filter: ['==', ['get', 'class'], 'rail'], paint: { 'line-color': '#8b98a0', 'line-width': 1.2, 'line-dasharray': [3, 2] } },
+        { id: 'borders', type: 'line', source: 'land', maxzoom: 6, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.5, 6, 1.6] } },
+        { id: 'borders2', type: 'line', source: 'osm', 'source-layer': 'boundary', minzoom: 6, filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]], paint: { 'line-color': '#8b6f8f', 'line-width': 1.6 } },
+        { id: 'houses', type: 'fill-extrusion', source: 'osm', 'source-layer': 'building', minzoom: 13.5, filter: ['!', ['has', 'hide_3d']], paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, '#fbf6ea', 40, '#efe3d0', 150, '#cfdbe4'], 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.95 } },
+        { id: 'ghost', type: 'fill-extrusion', source: 'ghost', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 0.75 } },
+        { id: 'models', type: 'fill-extrusion', source: 'models', minzoom: 13, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'] } },
+        { id: 'range', type: 'line', source: 'range', paint: { 'line-color': '#d93a26', 'line-width': 2.5, 'line-dasharray': [2, 1.5] } },
+        { id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 2, 'line-dasharray': [1, 2], 'line-opacity': 0.8 } },
+        { id: 'countryNames', type: 'symbol', source: 'labels', maxzoom: 6, filter: ['all', ['has', 'country'], ['>=', ['zoom'], ['get', 'z']]], layout: { 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 1, 11, 6, 19], 'symbol-sort-key': ['-', 0, ['get', 'p']], 'text-max-width': 7 }, paint: { 'text-color': '#4b6535', 'text-halo-color': 'rgba(255,255,255,.75)', 'text-halo-width': 1.4 } },
+        { id: 'cityNames', type: 'symbol', source: 'labels', maxzoom: 13, filter: ['all', ['!', ['has', 'country']], ['>=', ['zoom'], ['get', 'z']]], layout: { 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 7, ['case', ['>', ['get', 'p'], 1e6], 17, 13], 12, ['case', ['>', ['get', 'p'], 1e6], 23, 17]], 'symbol-sort-key': ['-', 0, ['get', 'p']] }, paint: { 'text-color': '#12324a', 'text-halo-color': 'rgba(255,255,255,.9)', 'text-halo-width': 1.6 } },
+        { id: 'places', type: 'symbol', source: 'osm', 'source-layer': 'place', minzoom: 10, maxzoom: 15.5, filter: ['in', ['get', 'class'], ['literal', ['village', 'suburb', 'quarter', 'neighbourhood', 'hamlet']]], layout: { 'text-field': ['coalesce', ['get', 'name:de'], ['get', 'name:latin'], ['get', 'name']], 'text-font': FONT, 'text-size': 13, 'text-max-width': 8 }, paint: { 'text-color': '#52697a', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
+        { id: 'streets', type: 'symbol', source: 'osm', 'source-layer': 'transportation_name', minzoom: 15, layout: { 'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name:de'], ['get', 'name']], 'text-font': FONT, 'text-size': 12 }, paint: { 'text-color': '#52697a', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } },
+        { id: 'firms', type: 'symbol', source: 'firms', layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 1, ['get', 's0'], 7, ['get', 's1'], 15, 1, 18, 0.75], 'icon-offset': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0, 0]], 17, ['literal', [0, -34]], 19, ['literal', [0, -130]], 20, ['literal', [0, -215]]], 'symbol-sort-key': ['get', 'k'], 'text-field': ['step', ['zoom'], '', 11, ['get', 'n']], 'text-font': FONT, 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true, 'text-max-width': 9 }, paint: { 'text-color': '#12324a', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
+        { id: 'ships', type: 'symbol', source: 'ships', layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-size': ['get', 's'] } },
+        { id: 'ghostPoint', type: 'symbol', source: 'ghostPoint', layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-allow-overlap': true } },
+      ],
+    };
+  }
+
+  // ---------- Symbole ----------
+  /** Kennung: art|symbol|farbe  (pin = Firma, sale = zu verkaufen, dot = Fahrzeug) */
+  function drawIcon(id) {
+    const [kind, icon, color] = id.split('|'), S = 2, w = kind === 'dot' ? 26 : 42, h = kind === 'dot' ? 26 : 50;
+    if (map.hasImage(id)) return;
+    const cv = document.createElement('canvas'); cv.width = w * S; cv.height = h * S;
+    const c = cv.getContext('2d', { willReadFrequently: true }); c.scale(S, S);
+    const sale = kind === 'sale', fg = sale ? color : '#fff';
+    c.fillStyle = sale ? '#fff' : color; c.strokeStyle = sale ? color : '#fff'; c.lineWidth = 2.5;
+    c.beginPath();
+    if (kind === 'dot') c.arc(13, 13, 11, 0, 7); else { c.roundRect(3, 3, 36, 36, 11); c.fill(); c.stroke(); c.beginPath(); c.moveTo(14, 39); c.lineTo(21, 48); c.lineTo(28, 39); }
+    c.fill(); c.stroke();
+    if (kind !== 'dot') { c.fillStyle = sale ? '#fff' : color; c.fillRect(12, 35, 18, 5); }
+    const img = new Image(), n = kind === 'dot' ? 14 : 23, o = kind === 'dot' ? 6 : 9.5;
+    const pixels = () => c.getImageData(0, 0, cv.width, cv.height);
+    map.addImage(id, pixels(), { pixelRatio: S });            // sofort der leere Pin, das Symbol folgt
+    img.onload = () => { c.drawImage(img, o, o, n, n); map.updateImage(id, pixels()); };
+    img.src = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="' + fg + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[icon] + '</svg>');
+  }
+
+  // ---------- 3D-Modelle: Quader [x, y, Breite, Tiefe, von, bis, Farbe] in Metern, F = Firmenfarbe ----------
+  const rows = (n, f) => Array.from({ length: n }, (_, i) => f(i)).flat();
+  const shop = (w, d, h, extra) => [[0, 0, w, d, 0, h, '#fffaf0'], [0, 0, w + 1, d + 1, h, h + 1, 'F'], [0, -d / 2 - 1, w * 0.8, 2, 3, 3.5, 'F'], [0, -d / 2 - 0.2, w * 0.7, 0.6, 0.4, 2.8, '#8fd0e4'], ...(extra || [])];
+  const plant = (roof, extra) => [[0, 0, 44, 26, 0, 9, '#e9e3da'], ...rows(4, (i) => [[-16.5 + i * 11, 0, 5, 26.6, 9, 12, roof]]), [0, -13.4, 30, 1, 2, 5, 'F'], [27, 6, 5, 5, 0, 26, '#c9543f'], [27, 6, 5.4, 5.4, 21, 23, '#fff'], ...(extra || [])];
+  const field = (c1, c2) => rows(7, (i) => [[-27 + i * 9, 6, 8, 44, 0, i % 2 ? 1.2 : 1.8, i % 2 ? c1 : c2]]);
+  const barn = [[-14, -26, 18, 11, 0, 6, '#c9543f'], [-14, -26, 19, 7, 6, 8.5, '#7b3a30'], [-14, -26, 19, 3, 8.5, 10, '#7b3a30'], [6, -26, 7, 7, 0, 13, '#dfe5e8'], [6, -26, 5, 5, 13, 15, 'F']];
+  const tree = (x, y, s) => [[x, y, 1.4, 1.4, 0, 3, '#7a5335'], [x, y, 6 * s, 6 * s, 3, 7, '#3f8a4a'], [x, y, 3.6 * s, 3.6 * s, 7, 11 * s, '#4fa15a']];
+  const MODELS = {
+    eiswagen: [[0, 0, 7, 3.4, 0.7, 3.6, '#fff6f0'], [0, 0, 7.1, 3.5, 1.5, 2, 'F'], [4.4, 0, 2, 3.2, 0.7, 2.4, 'F'], [-0.5, -2.4, 4, 1.8, 3, 3.3, '#ff9eb5'], [-2.3, 0, 1.2, 3.6, 0, 1.2, '#333'], [3.4, 0, 1.2, 3.6, 0, 1.2, '#333'], [-1, 0, 1, 1, 3.6, 5.2, '#e0a458'], [-1, 0, 2, 2, 5.2, 7, '#ffc2d1']],
+    materialstand: [[0, 0, 9, 5, 0, 1.2, '#b98a5a'], [-4, -2, 0.5, 0.5, 0, 4, '#7a5335'], [4, -2, 0.5, 0.5, 0, 4, '#7a5335'], [-4, 2, 0.5, 0.5, 0, 4, '#7a5335'], [4, 2, 0.5, 0.5, 0, 4, '#7a5335'], [0, 0, 11, 7, 4, 4.8, 'F'], [-2, 0, 3, 3, 1.2, 2.6, '#d8a566'], [2, 0, 2.6, 3, 1.2, 2.2, '#8fa3ae']],
+    kiosk: shop(10, 8, 4), sneakerladen: shop(18, 14, 8, [[-2, 0, 7, 3, 9, 10.5, '#fff'], [2.5, 0, 3, 3, 9, 13, '#fff']]), supermarkt: shop(42, 28, 8, [[-26, -22, 5, 2.4, 0, 1.6, '#3b7dd8'], [-19, -22, 5, 2.4, 0, 1.6, '#ffc93c']]),
+    baumarkt: shop(46, 30, 10, [[27, 0, 6, 14, 0, 3, '#d8a566'], [27, 0, 5, 10, 3, 5, '#c58d4c']]), moebelhaus: shop(48, 34, 15, [[0, 0, 14, 8, 16, 19, '#ffc93c']]),
+    bauernhof: [...field('#e8c84f', '#d9b23c'), ...barn], milchhof: [[0, 6, 62, 44, 0, 0.4, '#8cc26a'], ...rows(6, (i) => [[-24 + i * 9, (i * 17) % 30 - 6, 3.4, 1.7, 0.4, 2.4, i % 2 ? '#fff' : '#4a3b34']]), ...barn],
+    baumwollfeld: [...field('#6fa85a', '#f7f7f2'), ...barn], forst: [...rows(14, (i) => tree(-26 + (i % 5) * 13, -8 + Math.floor(i / 5) * 15, 0.9 + (i % 3) * 0.25)), [0, -26, 14, 8, 0, 5, 'F'], [16, -26, 10, 4, 0, 3, '#c58d4c']],
+    kautschukplantage: [...rows(15, (i) => tree(-24 + (i % 5) * 12, -8 + Math.floor(i / 5) * 13, 1)), [0, -26, 16, 9, 0, 5, 'F']],
+    mine: [[0, 0, 60, 46, 0, 1, '#b08a68'], [-10, 6, 30, 26, 1, 6, '#8e6b50'], [-12, 7, 18, 15, 6, 12, '#7a5a43'], [18, -8, 3, 3, 0, 24, '#5d6b74'], [18, 2, 3, 3, 0, 24, '#5d6b74'], [18, -3, 5, 15, 24, 27, 'F'], [18, -18, 12, 8, 0, 6, '#dfe5e8']],
+    stromspeicher: [[0, 0, 26, 17, 0, 0.3, '#cfd3cd'], [-3, -2, 4.6, 10, 0.3, 3.5, '#fff'], [3, -2, 4.6, 10, 0.3, 3.5, '#fff'], [9, -2, 4.6, 10, 0.3, 3.5, '#fff'], [-9.6, -1, 5.2, 7, 0.3, 4.6, 'F']],
+    brunnen: [[0, 0, 4, 4, 0, 1.3, '#a9a79d'], [0, 0, 5, 4, 4, 5, 'F']],
+    solarpark: rows(5, (r) => rows(5, (i) => [[-28 + i * 14, -24 + r * 12, 11.5, 6, 1.2, 1.8, '#1f4e8c'], [-28 + i * 14, -24 + r * 12, 1, 1, 0, 1.2, '#9aa7af']])).concat([[36, -22, 5, 5, 0, 4, 'F']]),
+    windpark: rows(3, (i) => { const x = -45 + i * 45, y = i % 2 ? 14 : -10; return [[x, y, 4, 4, 0, 50, '#f4f7f8'], [x, y, 3, 3, 50, 84, '#f4f7f8'], [x, y, 5, 8, 84, 88, 'F'], [x, y - 5, 2.4, 1, 88, 122, '#fff'], [x - 13, y - 5, 26, 1, 76, 78.5, '#fff'], [x + 13, y - 5, 26, 1, 76, 78.5, '#fff']]; }),
+    wasserwerk: [[-15, 10, 22, 22, 0, 3, '#dfe5e8'], [-15, 10, 18, 18, 3, 3.3, '#3fa7d0'], [14, 10, 22, 22, 0, 3, '#dfe5e8'], [14, 10, 18, 18, 3, 3.3, '#3fa7d0'], [0, -14, 34, 12, 0, 8, '#fffaf0'], [0, -14, 35, 13, 8, 9, 'F'], [27, -14, 9, 9, 0, 18, '#8fd0e4']],
+    eisfabrik: plant('#ff9eb5'), weberei: plant('#8b77c9'), lebensmittelfabrik: plant('#f0a840'), stahlwerk: plant('#5d6b74', [[36, -5, 6, 6, 0, 34, '#5d6b74'], [36, -5, 6.4, 6.4, 34, 35.5, '#ff7a3c']]), sneakerfabrik: plant('#34b3a0'), moebelfabrik: plant('#b98a5a'),
+    lager: [[0, 0, 40, 24, 0, 9, '#dbe3e8'], [0, 0, 41, 25, 9, 10.2, 'F'], ...rows(4, (i) => [[-14 + i * 9.4, -12.4, 6, 0.8, 0, 5, '#5d6b74']]), [-10, -20, 10, 3, 0, 4, '#3b7dd8'], [6, -20, 10, 3, 0, 4, '#ffc93c']],
+  };
+  function boxes(type, pos, color, level, ghost) {
+    const kx = 1 / (111320 * Math.cos(pos[1] * Math.PI / 180)), ky = 1 / 110540, z = 1 + ((level || 1) - 1) * 0.09;
+    return MODELS[type].map(([x, y, w, d, b, h, c]) => {
+      const X0 = pos[0] + (x - w / 2) * z * kx, X1 = pos[0] + (x + w / 2) * z * kx, Y0 = pos[1] + (y - d / 2) * z * ky, Y1 = pos[1] + (y + d / 2) * z * ky;
+      return { type: 'Feature', properties: { b: b * z, h: h * z, c: ghost ? color : c === 'F' ? color : c }, geometry: { type: 'Polygon', coordinates: [[[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1], [X0, Y0]]] } };
+    });
+  }
+  function house(h, color) {
+    const n = h.ring.length, cx = h.ring.reduce((s, p) => s + p[0], 0) / n, cy = h.ring.reduce((s, p) => s + p[1], 0) / n, g = h.ring.map((p) => [cx + (p[0] - cx) * 1.03, cy + (p[1] - cy) * 1.03]);
+    return { type: 'Feature', properties: { b: 0, h: h.height + 0.8, c: color }, geometry: { type: 'Polygon', coordinates: [g] } };
+  }
+
+  // ---------- Spielobjekte ----------
+  function setWorld(w, myId) {
+    world = w; me = myId; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; });
+    map.getSource('firms').setData(fc(w.buildings.map((b) => {
+      const own = b.owner === me, npc = b.owner === E.NPC, c = npc ? NPC_COLOR : colors[b.owner];
+      return { type: 'Feature', properties: { id: b.id, n: b.name, k: own ? 3 : npc ? 1 : 2, s0: own ? 0.75 : npc ? 0.32 : 0.5, s1: own ? 0.95 : npc ? 0.6 : 0.8, icon: (b.sale && !own ? 'sale|' : 'pin|') + E.TYPES[b.type].icon + '|' + c }, geometry: { type: 'Point', coordinates: b.pos } };
+    })));
+    map.getSource('models').setData(fc(w.buildings.flatMap((b) => { const c = b.owner === E.NPC ? NPC_COLOR : colors[b.owner]; return b.house ? [house(b.house, c)] : Life.has(b.type) ? [] : boxes(b.type, b.pos, c, b.level); })));
+    Life.setWorld(w, myId);
+  }
+  const R = Math.PI / 180;
+  function arc(a, b, t) {
+    const v = (p) => [Math.cos(p[1] * R) * Math.cos(p[0] * R), Math.cos(p[1] * R) * Math.sin(p[0] * R), Math.sin(p[1] * R)], A = v(a), B = v(b);
+    const o = Math.acos(Math.min(1, Math.max(-1, A[0] * B[0] + A[1] * B[1] + A[2] * B[2])));
+    if (o < 1e-6) return b;
+    const p = Math.sin((1 - t) * o) / Math.sin(o), q = Math.sin(t * o) / Math.sin(o), x = p * A[0] + q * B[0], y = p * A[1] + q * B[1], z = p * A[2] + q * B[2];
+    return [Math.atan2(y, x) / R, Math.atan2(z, Math.hypot(x, y)) / R];
+  }
+  function setShips(list, now) {
+    offset = now - Date.now();
+    const key = list.map((s) => s.id).join(); if (key !== setShips.key) {
+      setShips.key = key;
+      map.getSource('routes').setData(fc(list.filter((s) => s.owner === me).map((s) => {
+        const n = Math.max(2, Math.min(48, Math.ceil(E.distKm(s.from, s.to) / 150))), line = [];
+        for (let i = 0; i <= n; i++) { const p = arc(s.from, s.to, i / n), l = line[i - 1]; if (l) { while (p[0] - l[0] > 180) p[0] -= 360; while (p[0] - l[0] < -180) p[0] += 360; } line.push(p); }
+        return { type: 'Feature', properties: { c: colors[me] || '#d93a26' }, geometry: { type: 'LineString', coordinates: line } };
+      })));
+    }
+    ships = list;
+  }
+  let hadShips = false;
+  function moveShips() {
+    if (!ships.length && !hadShips) return;
+    hadShips = ships.length > 0;
+    const now = Date.now() + offset;
+    map.getSource('ships').setData(fc(ships.filter((s) => s.t1 > now).map((s) => ({ type: 'Feature', properties: { s: s.owner === me ? 1 : 0.7, icon: 'dot|' + (E.distKm(s.from, s.to) > 1200 ? 'plane' : 'truck') + '|' + (colors[s.owner] || NPC_COLOR) }, geometry: { type: 'Point', coordinates: arc(s.from, s.to, Math.min(1, Math.max(0, (now - s.t0) / (s.t1 - s.t0)))) } }))));
+  }
+
+  /** Grundriss des angeklickten echten Gebäudes, vereinfacht auf höchstens 80 Punkte. */
+  function houseAt(point, pos) {
+    const f = map.queryRenderedFeatures(point, { layers: ['houses'] })[0];
+    if (!f) return null;
+    const polys = f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates];
+    const mid = (r) => [(Math.min(...r.map((p) => p[0])) + Math.max(...r.map((p) => p[0]))) / 2, (Math.min(...r.map((p) => p[1])) + Math.max(...r.map((p) => p[1]))) / 2];
+    let ring = polys.map((p) => p[0]).sort((a, b) => E.distKm(mid(a), pos) - E.distKm(mid(b), pos))[0];
+    if (ring.length > 80) { const k = Math.ceil(ring.length / 78); ring = ring.filter((_, i) => i % k === 0); ring.push(ring[0]); }
+    const raw = { ring, height: Number(f.properties.render_height) || 6 }, at = mid(ring);
+    try { const fp = E.footprint(raw, at); return fp && { pos: at, house: raw, size: fp.size, area: fp.area, height: fp.height, ring: fp.ring }; } catch (e) { return null; }
+  }
+  function ghost(o) {
+    map.getSource('ghost').setData(o ? fc(o.house ? [house(o.house, o.color)] : o.type ? boxes(o.type, o.pos, o.color, 1, true) : []) : empty);
+    map.getSource('ghostPoint').setData(o && o.icon ? fc([{ type: 'Feature', properties: { icon: 'pin|' + o.icon + '|' + o.color }, geometry: { type: 'Point', coordinates: o.pos } }]) : empty);
+  }
+
+  /** Steht hier ein Haus, eine Straße oder Wasser? */
+  function blocked(pos) {
+    const p = map.project(pos), f = map.queryRenderedFeatures([[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]], { layers: ['houses', 'water', 'river', 'street', 'main', 'primary', 'motorway', 'rail'] })[0];
+    return !f ? '' : f.layer.id === 'houses' ? 'Hier steht ein Haus.' : f.layer.id === 'water' || f.layer.id === 'river' ? 'Hier ist Wasser.' : 'Hier ist eine Straße oder ein Gleis.';
+  }
+  function range(pos, km) {
+    const kx = km / (111.32 * Math.cos((pos ? pos[1] : 0) * Math.PI / 180)), ky = km / 110.54;
+    map.getSource('range').setData(pos ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: Array.from({ length: 65 }, (_, i) => [pos[0] + Math.cos(i / 32 * Math.PI) * kx, pos[1] + Math.sin(i / 32 * Math.PI) * ky]) } } : empty);
+  }
+
+  async function init(opts) {
+    onPick = opts.onPick;
+    await Promise.all(['500', '700'].map((w) => document.fonts.load(w + ' 16px Rubik').catch(() => {})));
+    map = new maplibregl.Map({ container: 'map', style: style(), center: [12, 30], zoom: innerWidth < 720 ? 1.1 : 2.1, minZoom: 0.8, maxZoom: 20, maxPitch: 75, attributionControl: { compact: true }, canvasContextAttributes: { antialias: true } });
+    map.on('styleimagemissing', (e) => { if (e.id.includes('|')) drawIcon(e.id); });
+    map.on('error', (e) => { if (e.sourceId === 'osm' || /openfreemap/.test(String(e.error && (e.error.url || e.error.message)))) { if (tilesOk) { tilesOk = false; opts.onTilesFail(); } } else console.warn('Karte:', e.error && e.error.message); });
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+    map.on('click', (e) => {
+      const hit = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['firms'] }).sort((a, b) => b.properties.k - a.properties.k)[0];
+      const l = e.lngLat.wrap(), pos = [l.lng, l.lat];
+      onPick({ pos, firm: hit && hit.properties.id, house: map.getZoom() >= 13.5 ? houseAt(e.point, pos) : null });
+    });
+    map.on('mousemove', 'firms', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'firms', () => { map.getCanvas().style.cursor = ''; });
+    await new Promise((r) => (map.isStyleLoaded() ? r() : map.once('style.load', r)));
+    Life.start(map); setInterval(moveShips, 100);
+    return map;
+  }
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function fly(pos, zoom, pitch, bearing) { map.flyTo({ center: pos, zoom, bearing: bearing === undefined ? map.getBearing() : bearing, pitch: pitch === undefined ? (zoom > 12 ? 55 : 0) : pitch, duration: calm() ? 0 : 2600, essential: true }); }
+  let spin = false;
+  function idle(on) {
+    spin = on;
+    if (on && !calm()) (function turn() { if (!spin) return; const c = map.getCenter(); c.lng += 0.04; map.jumpTo({ center: c }); requestAnimationFrame(turn); })();
+  }
+  function terrain(on) {
+    if (on && !map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>' });
+    map.setTerrain(on ? { source: 'dem', exaggeration: 1.2 } : null);
+  }
+  return { init, blocked, range, setWorld, setShips, ghost, fly, idle, terrain, get map() { return map; } };
+})();

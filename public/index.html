@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map-Tycoon</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="intro">
+<div id="map" aria-label="Weltkarte"></div>
+
+<header id="top">
+  <div class="money"><strong id="cash">0 €</strong><span id="flow"></span></div>
+  <div class="firm"><i id="flag"></i><span id="firm"></span><small id="clock"></small></div>
+  <form id="search" role="search"><label class="vh" for="q">Stadt suchen</label><input id="q" type="search" placeholder="Stadt suchen" autocomplete="off"><ul id="hits"></ul></form>
+  <button id="goal" type="button" hidden></button>
+</header>
+
+<nav id="bar" aria-label="Menü"></nav>
+<aside id="panel" hidden aria-live="off"></aside>
+<section id="placer" hidden></section>
+<div id="toasts" role="status"></div>
+
+<main id="start">
+  <form id="join">
+    <h1>Map-Tycoon</h1>
+    <p id="pitch">Starte klein, irgendwo auf der echten Welt. Kaufe Läden, baue Fabriken, verkaufe Strom und handle mit anderen.</p>
+    <div id="update" hidden><b id="upTitle"></b><ul id="upNotes"></ul><div class="line"><button type="button" class="go" id="upGo">Jetzt aktualisieren</button><button type="button" id="upLater">Später</button></div><progress id="upBar" max="1" value="0" hidden></progress><p id="upErr" role="alert"></p></div>
+    <div id="where" hidden>
+      <button type="button" class="go" id="mSolo">Allein spielen</button>
+      <button type="button" id="mHost">Eigene Mehrspieler-Welt öffnen</button>
+      <div id="mJoin"><label for="addr">Einer Welt beitreten</label><div class="line"><input id="addr" placeholder="z. B. 192.168.1.20:3000" autocomplete="off" spellcheck="false"><button type="button" id="mJoinBtn">Beitreten</button></div></div>
+      <p id="menuErr" role="alert"></p>
+      <small id="ver"></small>
+    </div>
+    <div id="newFirm">
+    <label for="name">Name deiner Firma</label>
+    <input id="name" maxlength="20" autocomplete="off" required minlength="2">
+    <fieldset><legend>Firmenfarbe</legend><div id="colors"></div></fieldset>
+    <button class="go" id="joinBtn">Firma gründen</button>
+    <p id="joinErr" role="alert"></p>
+    <details id="codeBox"><summary>Ich habe schon einen Spielcode</summary><label for="code">Spielcode</label><div class="line"><input id="code" autocomplete="off"><button type="button" id="codeBtn">Weiterspielen</button></div></details>
+    <p id="hint"></p>
+    <button type="button" class="quiet" id="toMenu" hidden>Zurück zum Startmenü</button>
+    </div>
+  </form>
+</main>
+
+<script src="geodata.js"></script>
+<script src="icons.js"></script>
+<script src="engine.js"></script>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="life.js"></script>
+<script src="map.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,439 @@
+/* Oberfläche und Verbindung: Solo rechnet im Browser, Mehrspieler über den Server. */
+'use strict';
+(() => {
+  const E = Engine, { GOODS, TYPES, NPC } = E, $ = (id) => document.getElementById(id);
+  const COLORS = ['#d93a26', '#e87a1d', '#17744d', '#0e8f9c', '#2f5fc4', '#7446b5', '#c02f78', '#5a4632'];
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  const nf = (n, d) => Number(n).toLocaleString('de-DE', { maximumFractionDigits: d || 0 });
+  const eur = (n) => nf(n, Math.abs(n) < 10 && n % 1 ? 2 : 0) + ' €';
+  const signed = (n) => ((n = Math.round(n)) > 0 ? '+' : n < 0 ? '−' : '') + nf(Math.abs(n)) + ' €';
+  const icon = (n) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>';
+  const badge = (n, c) => '<span class="badge" style="background:' + esc(c || '#52697a') + '">' + icon(n) + '</span>';
+  const store = { get(k) { try { return localStorage.getItem('mt.' + k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('mt.' + k, v); } catch (e) { /* privat */ } }, del(k) { try { localStorage.removeItem('mt.' + k); } catch (e) { /* privat */ } } };
+
+  /** Solo-Spielstand in IndexedDB: übersteht schnelles Neuladen sicherer als localStorage. */
+  const disk = (() => {
+    const db = new Promise((ok, no) => { const q = indexedDB.open('map-tycoon', 1); q.onupgradeneeded = () => q.result.createObjectStore('save'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+    db.catch(() => {});
+    const run = async (mode, f) => { const t = (await db).transaction('save', mode), q = f(t.objectStore('save')); return new Promise((ok, no) => { t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }); };
+    return { get: () => run('readonly', (o) => o.get('solo')), set: (v) => run('readwrite', (o) => o.put(v, 'solo')), del: () => run('readwrite', (o) => o.delete('solo')) };
+  })();
+
+  let game, S = null, world = { buildings: [], players: [] }, byId = new Map(), ui = { view: null }, placing = null, seenChat = 0, booted = false;
+
+  function toast(text, kind) {
+    const d = document.createElement('div'); d.textContent = text; if (kind) d.className = kind;
+    $('toasts').append(d); while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
+    setTimeout(() => d.remove(), kind === 'ziel' ? 8000 : 4500);
+  }
+
+  // ---------- Verbindung ----------
+  const LIVE = /^https?:$/.test(location.protocol);
+  function solo() {
+    let w, pid;
+    let warned = false;
+    const load = async () => { try { const s = JSON.parse((await disk.get()) || 'null'); if (s) { w = E.attach(s.w); pid = s.pid; } } catch (e) { console.warn('Spielstand:', e); } };
+    const save = () => { if (w && pid) return disk.set(JSON.stringify({ w, pid })).catch(() => { if (!warned) { warned = true; toast('Dein Browser kann den Spielstand nicht speichern.', 'fehler'); } }); };
+    let rev = 0;
+    const show = () => { onView(E.view(w, pid, rev)); rev = w.rev; };
+    const loop = () => { if (!w) return; E.tick(w, Date.now()); w.events.splice(0).forEach((e) => { if (e.to === pid) toast(e.text, e.kind); }); show(); };
+    const run = () => { const before = w.players[pid].cash, away = Date.now() - w.now; loop(); if (away > 120000) toast('Während du weg warst: ' + signed(w.players[pid].cash - before), 'geld'); setInterval(loop, 1000); setInterval(save, 5000); addEventListener('pagehide', save); document.addEventListener('visibilitychange', save); };
+    return {
+      solo: true,
+      async resume() { await load(); if (!pid) return false; run(); return true; },
+      async join(a) { w = E.create(Date.now()); try { pid = E.join(w, a).id; } catch (e) { return { ok: false, error: e.message }; } save(); run(); return { ok: true }; },
+      async cmd(c, a) { const r = E.command(w, pid, c, a); if (r.ok) { loop(); await save(); } return r; },
+      flush: () => save(),
+      async reset() { w = pid = null; await disk.del().catch(() => {}); location.reload(); },
+    };
+  }
+  function online() {
+    let code = store.get('code');
+    const post = async (path, data) => { try { const r = await fetch('api/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); return await r.json(); } catch (e) { return { ok: false, error: 'Der Server antwortet nicht.' }; } };
+    let lost = false;
+    const listen = () => new Promise((done) => {
+      const es = new EventSource('api/live?code=' + encodeURIComponent(code));
+      es.onmessage = (m) => { if (lost) { lost = false; toast('Wieder verbunden.'); } onView(JSON.parse(m.data)); done(true); };
+      es.addEventListener('note', (m) => { const e = JSON.parse(m.data); toast(e.text, e.kind); });
+      es.onerror = () => { if (es.readyState === 2) { es.close(); if (!S) return done(false); setTimeout(listen, 3000); } if (S && !lost) { lost = true; toast('Verbindung verloren. Ich versuche es weiter.', 'fehler'); } };
+    });
+    return {
+      get code() { return code; },
+      async resume(c) { if (c) code = c; if (!code) return false; const ok = await listen(); if (ok) store.set('code', code); return ok; },
+      async join(a) { const r = await post('join', a); if (!r.ok) return r; code = r.code; store.set('code', code); await listen(); return r; },
+      cmd: (c, a) => post('cmd', { code, cmd: c, args: a }),
+      logout() { store.del('code'); location.reload(); },
+    };
+  }
+
+  async function act(cmd, args, okText) {
+    const r = await game.cmd(cmd, args || {});
+    if (!r.ok) toast(r.error || 'Das hat nicht geklappt.', 'fehler'); else if (okText) toast(okText, 'geld');
+    return r;
+  }
+
+  // ---------- Daten ----------
+  function onView(v) {
+    const first = !S; S = v; S.at = Date.now();
+    if (v.world) { world = v.world; byId = new Map(world.buildings.map((b) => [b.id, b])); }
+    for (const m of v.mine) { const b = byId.get(m.id); if (b) b.my = m; }
+    if (booted) { if (v.world) GameMap.setWorld(world, v.me.id); GameMap.setShips(v.shipments, v.now); }
+    if (first) enter();
+    render();
+  }
+  const player = (id) => world.players.find((p) => p.id === id) || { name: 'Unbekannt', color: '#52697a' };
+  const mine = () => world.buildings.filter((b) => b.owner === S.me.id && b.my);
+  const full = (b) => Object.assign({}, b, b.my);          // Form, die die Spielregeln erwarten
+  const ownerColor = (b) => (b.owner === NPC ? '#6d7f8a' : player(b.owner).color);
+
+  // ---------- Anzeige ----------
+  const BAR = [['build', 'hammer', 'Bauen'], ['firms', 'store', 'Firmen'], ['market', 'coins', 'Markt'], ['deals', 'handshake', 'Tausch'], ['rank', 'trophy', 'Rangliste'], ['chat', 'message-circle', 'Chat'], ['more', 'settings', 'Mehr']];
+  /** Gleicht vorhandenes HTML an, statt es zu ersetzen. So bleiben Eingaben und Fokus erhalten. */
+  function morph(a, b) {
+    for (let i = 0; i < b.childNodes.length; i++) {
+      const n = b.childNodes[i], o = a.childNodes[i];
+      if (!o) { a.append(n.cloneNode(true)); continue; }
+      if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName || (o.id || '') !== (n.id || '')) { o.replaceWith(n.cloneNode(true)); continue; }
+      if (n.nodeType === 3) { if (o.data !== n.data) o.data = n.data; continue; }
+      if (n.nodeType !== 1) continue;
+      for (const at of [...o.attributes]) if (!n.hasAttribute(at.name) && !(at.name === 'open' && o.nodeName === 'DETAILS')) o.removeAttribute(at.name);
+      for (const at of n.attributes) if (o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
+      morph(o, n);
+    }
+    while (a.childNodes.length > b.childNodes.length) a.lastChild.remove();
+  }
+  function paint(el, html, key) {
+    if (el.dataset.key !== key) { el.dataset.key = key; el.innerHTML = html; el.scrollTop = 0; return; }
+    const t = document.createElement('template'); t.innerHTML = html; morph(el, t.content);
+  }
+
+  function render() {
+    if (!S) return;
+    const flow = mine().reduce((s, b) => s + b.my.rev - b.my.exp, 0);
+    $('cash').textContent = eur(Math.floor(S.me.cash)); $('flow').textContent = signed(flow) + ' pro Minute'; $('flow').className = flow < 0 ? 'neg' : '';
+    $('flag').style.background = S.me.color; $('firm').textContent = S.me.name;
+    const lng = booted ? GameMap.map.getCenter().lng : 0, h = (((S.now % E.DAY_MS) / E.DAY_MS * 24 + lng / 15) % 24 + 24) % 24;
+    $('clock').textContent = 'Spielzeit hier ' + String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
+    const g = S.me.goal; $('goal').hidden = !g || !!S.me.starter;
+    if (g) $('goal').innerHTML = '<b>Ziel ' + g.nr + ' von ' + g.of + ', Belohnung ' + eur(g.reward) + '</b>' + esc(g.text);
+    if (ui.view === 'chat') seenChat = S.chat.length ? S.chat[S.chat.length - 1].t : 0;
+    const news = { deals: S.deals.filter((d) => d.to === S.me.id).length, chat: S.chat.filter((c) => c.t > seenChat && c.from !== S.me.id).length };
+    const bar = BAR.map(([v, i, n]) => '<button type="button" data-do="open" data-v="' + v + '" class="' + (v === 'build' ? 'main' : '') + '" aria-pressed="' + (ui.view === v) + '">' + icon(i) + n + (news[v] ? '<em>' + news[v] + '</em>' : '') + '</button>').join('');
+    paint($('bar'), bar, 'bar');
+    const v = VIEWS[ui.view]; $('panel').hidden = !v || !!placing; document.body.classList.toggle('side', !$('panel').hidden);
+    if (v && !placing) { const html = v(); if (html) paint($('panel'), html, ui.view + (ui.id || '') + (ui.row || '') + (ui.tab || '')); else close(); }
+    renderPlacer();
+  }
+  const TABS = {
+    Lebensmittel: ['shopping-basket', 'Eis, Snacks und Supermärkte.'], 'Geschäfte': ['store', 'Sneaker, Möbel und Baumaterial.'], Wohnen: ['house', 'Häuser kaufen und an Familien vermieten.'],
+    Strom: ['zap', 'Zuerst ein Speicher, dann Panels und Windräder auf Felder in der Nähe.'], Wasser: ['droplets', 'Trinkwasser für Häuser, Läden und Fabriken.'], Rohstoffe: ['wheat', 'Auf dem Land ist der Boden billig. Achte auf das Klima.'],
+    Fabriken: ['factory', 'Machen aus Rohstoffen teure Waren. Brauchen Personal und Strom.'], Lager: ['warehouse', 'Platz für alle Waren.'],
+  };
+  const near = (a, b) => E.distKm(a, b) < 0.004;
+  /** Was über ein Haus bekannt ist: gespeicherter Stand oder die Beschreibung aus den Spielregeln. */
+  const houseState = (h) => (world.houses || []).find((x) => Math.abs(x.pos[1] - h.pos[1]) < 0.0001 && near(x.pos, h.pos)) || E.describeHouse(h, h.pos, S.now);
+  const hubList = () => { const l = mine().filter((b) => b.type === 'stromspeicher'); return l.length ? '<h3>An deinen Speichern aufstellen</h3>' + l.map((b) => firmCard(b, (b.units || []).length + ' Anlagen', 'Antippen, um Panels und Windräder aufzustellen')).join('') : ''; };
+  const head = (t, ic, color) => '<div class="head">' + (ic ? badge(ic, color) : '') + '<h2>' + esc(t) + '</h2><button type="button" class="x" data-do="close" aria-label="Schließen">' + icon('x') + '</button></div>';
+  function open(view, more) { stopPlacing(); ui = Object.assign({ view }, more); render(); }
+  function close() { ui = { view: null }; $('panel').hidden = true; }
+  const recipe = (t) => {
+    const list = (o) => Object.entries(o).map(([g, n]) => nf(n, 1) + ' ' + GOODS[g].name).join(', ');
+    if (t.rent) return 'Bringt Miete pro Familie';
+    if (t.power === 'hub') return 'Speichert 60 MWh';
+    if (t.sell) return 'Verkauft ' + Object.keys(t.sell).map((g) => GOODS[g].name).join(', ');
+    if (t.out) return (t.in ? 'Braucht ' + list(t.in) + '. ' : '') + 'Liefert bis zu ' + list(t.out) + ' pro Minute';
+    return '1.000 Plätze pro Ware';
+  };
+  const sel = (id, items, cur) => '<select id="' + id + '">' + items.map(([v, n]) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
+  const field = (id, label, input) => '<div><label for="' + id + '">' + label + '</label>' + input + '</div>';
+  const number = (id, v, max, step) => '<input id="' + id + '" type="number" inputmode="decimal" min="' + (step ? step : 1) + '" step="' + (step || 1) + '"' + (max ? ' max="' + max + '"' : '') + ' value="' + v + '">';
+  const val = (id) => $(id) ? $(id).value : '';
+
+  const VIEWS = {
+    build() {
+      const tab = ui.tab || 'Lebensmittel', real = (t) => (t.sell && !t.mobile) || t.rent;
+      return head('Bauen') + '<div class="tabs" role="tablist">' + Object.entries(TABS).map(([g, [ic]]) => '<button type="button" role="tab" data-do="tab" data-v="' + g + '" aria-selected="' + (g === tab) + '">' + icon(ic) + g + '</button>').join('') + '</div>' +
+        '<p class="sub">' + TABS[tab][1] + '</p>' + Object.entries(TYPES).filter(([, t]) => t.group === tab).map(([k, t]) => card(k, t, t.cost, 'pick', real(t) ? 'Braucht ein echtes Haus.' : '')).join('') +
+        (tab === 'Strom' ? hubList() : '');
+    },
+    house() {
+      const h = ui.house, k = houseState(h), site = E.siteInfo(h.pos), list = E.residents(k, site), sum = list.reduce((s, x) => s + x.ask, 0), size = '<p class="sub">' + esc(site.city || site.countryName) + ', etwa ' + nf(h.height) + ' m hoch, ' + k.units + (k.units === 1 ? ' Wohnung' : ' Wohnungen') + '. Größe bringt <b>×' + nf(h.size, 2) + '</b> Leistung.</p>';
+      if (k.used) { const b = byId.get(k.used); return head('Haus', 'house', '#52697a') + size + (b ? firmCard(b, 'Ansehen', 'Hier ist schon eine Firma') : ''); }
+      if (k.kind === 'gesperrt') return head('Unverkäuflich', 'building-2', '#52697a') + size + '<p style="margin-top:10px">Dieses Gebäude gehört der Stadt oder ist zu bekannt. Das bekommst du nicht. Such dir ein anderes.</p>';
+      if (k.buyer && k.buyer !== S.me.id) return head('Wird gerade verkauft', 'house', player(k.buyer).color) + size + '<p style="margin-top:10px">' + esc(player(k.buyer).name) + ' kauft hier die Bewohner raus.</p>';
+      const rent = Object.assign({}, k, { size: h.size }), rc = E.houseCost('mietshaus', rent, site), shops = Object.entries(TYPES).filter(([, t]) => t.sell && !t.mobile).sort(([a], [b]) => (b === ui.want) - (a === ui.want));
+      return head(list.length ? 'Bewohntes Haus' : 'Leeres Haus', 'house', S.me.color) + size +
+        (list.length ? '<h3>Hier wohnen ' + (list.length === 1 ? 'noch eine Familie' : list.length + ' Familien') + '</h3><p class="sub">Für einen Laden müssen alle ausziehen. Handeln kostet 30 % weniger, klappt aber nicht immer, und wer ablehnt, wird teurer.</p><button type="button" class="go" style="margin:10px 0" data-do="outAll"' + (S.me.cash < sum ? ' disabled' : '') + '>Alle rauskaufen, ' + eur(sum) + '</button>' +
+          list.slice(0, 12).map((x) => '<div class="family">' + icon('users') + '<b>' + esc(x.name) + '</b><button type="button" data-do="out" data-i="' + x.i + '"' + (S.me.cash < x.ask ? ' disabled' : '') + '>' + eur(x.ask) + '</button><button type="button" data-do="haggle" data-i="' + x.i + '"' + (S.me.cash < x.ask * 0.7 ? ' disabled' : '') + '>Handeln</button></div>').join('') + (list.length > 12 ? '<p class="sub">und ' + (list.length - 12) + ' weitere</p>' : '') :
+          '<h3>Laden eröffnen</h3>' + shops.map(([t, T]) => card(t, T, E.houseCost(t, rent, site), 'houseType')).join('')) +
+        '<h3>Oder vermieten</h3>' + card('mietshaus', TYPES.mietshaus, rc, 'houseType', list.length ? 'Die Familien bleiben und zahlen dir Miete.' : '') +
+        (k.buyer ? '<div class="wrap"><button type="button" data-do="giveUp" data-id="' + k.id + '">Aufgeben, neue Familien ziehen ein</button></div>' : '');
+    },
+    firms() {
+      const l = mine().sort((a, b) => (b.my.rev - b.my.exp) - (a.my.rev - a.my.exp));
+      const sale = world.buildings.filter((b) => b.sale && b.owner !== S.me.id).sort((a, b) => a.sale - b.sale).slice(0, 25);
+      return head('Firmen') + l.map((b) => firmCard(b, signed(b.my.rev - b.my.exp) + '/min', b.my.why || 'Läuft')).join('') +
+        '<h3>Zum Verkauf auf der Welt</h3>' + (sale.map((b) => firmCard(b, eur(b.sale), 'Stufe ' + b.level + ', ' + (b.owner === NPC ? 'steht leer' : 'von ' + player(b.owner).name))).join('') || '<p class="sub">Gerade ist nichts im Angebot.</p>');
+    },
+    firm() {
+      const b = byId.get(ui.id); if (!b) return '';
+      return b.my && b.owner === S.me.id ? ownFirm(b) : otherFirm(b);
+    },
+    market() {
+      const goods = [['', 'Alle Waren'], ...Object.entries(GOODS).map(([k, g]) => [k, g.name])], f = ui.good || '';
+      const mineO = S.offers.filter((o) => o.seller === S.me.id), l = S.offers.filter((o) => o.seller !== S.me.id && (!f || o.good === f)).sort((a, b) => a.price / GOODS[a.good].price - b.price / GOODS[b.good].price);
+      return head('Weltmarkt') + '<p class="sub">Kaufe Waren von anderen. Verkaufen geht in deiner Firma: Ware antippen, dann „Am Markt anbieten“.</p>' + field('mGood', 'Ware', sel('mGood', goods, f)) +
+        '<h3>Angebote</h3>' + (l.map((o) => offerRow(o)).join('') || '<p class="sub">Dafür gibt es gerade kein Angebot.</p>') +
+        '<h3>Deine Angebote</h3>' + (mineO.map((o) => '<div class="offer">' + icon(GOODS[o.good].icon) + '<b>' + nf(o.qty, 1) + ' ' + GOODS[o.good].name + '</b><button type="button" data-do="cancelOffer" data-id="' + o.id + '">Zurückziehen</button><span class="sub">' + eur(o.price) + ' pro ' + GOODS[o.good].unit + '</span></div>').join('') || '<p class="sub">Du bietest gerade nichts an.</p>');
+    },
+    deals() {
+      const others = world.players.filter((p) => p.id !== S.me.id), l = mine(), goods = Object.entries(GOODS).filter(([k]) => k !== 'strom').map(([k, g]) => [k, g.name]);
+      const side = (c, q, g) => [c ? eur(c) : '', q ? nf(q) + ' ' + GOODS[g].name : ''].filter(Boolean).join(' und ');
+      const list = S.deals.map((d) => {
+        const inb = d.to === S.me.id;
+        return '<div class="box"><p><b>' + esc(player(inb ? d.from : d.to).name) + '</b> ' + (inb ? 'gibt dir ' : 'bekommt ') + side(d.giveCash, d.giveQty, d.giveGood) + (inb ? ' und will ' : ', du bekommst ') + side(d.wantCash, d.wantQty, d.wantGood) + '.</p>' +
+          (inb ? field('at' + d.id, 'Über welche deiner Firmen?', sel('at' + d.id, l.map((b) => [b.id, b.name]))) + '<div class="line"><button type="button" class="go" data-do="yes" data-id="' + d.id + '">Annehmen</button><button type="button" data-do="no" data-id="' + d.id + '">Ablehnen</button></div>' : '<button type="button" data-do="no" data-id="' + d.id + '">Zurückziehen</button>') + '</div>';
+      }).join('');
+      return head('Direkt tauschen') + (list || '') + (game.solo ? '<p>Du spielst gerade allein. Direkt tauschen kannst du, sobald andere in deiner Welt sind. Auf dem Weltmarkt kaufen und verkaufen Computer-Händler schon jetzt.</p>' :
+        !others.length ? '<p>Noch ist niemand sonst in dieser Welt. Lade jemanden ein.</p>' :
+          '<h3>Neuer Vorschlag</h3><div class="box">' + field('dTo', 'Mit wem?', sel('dTo', others.map((p) => [p.id, p.name]))) + field('dSrc', 'Über welche deiner Firmen?', sel('dSrc', l.map((b) => [b.id, b.name]))) +
+          '<b>Du gibst</b><div class="line">' + field('dGQ', 'Menge', number('dGQ', 0).replace('min="1"', 'min="0"')) + field('dGG', 'Ware', sel('dGG', goods)) + '</div>' + field('dGC', 'Geld in €', number('dGC', 0).replace('min="1"', 'min="0"')) +
+          '<b>Du bekommst</b><div class="line">' + field('dWQ', 'Menge', number('dWQ', 0).replace('min="1"', 'min="0"')) + field('dWG', 'Ware', sel('dWG', goods)) + '</div>' + field('dWC', 'Geld in €', number('dWC', 0).replace('min="1"', 'min="0"')) + '<button type="button" class="go" data-do="deal">Tausch vorschlagen</button></div>');
+    },
+    rank() {
+      return head('Rangliste') + '<p class="sub">Vermögen aus Geld und Firmenwert.</p><ol class="rank">' + S.rank.map(([id, worth, n], i) => { const p = player(id); return '<li class="' + (id === S.me.id ? 'me' : '') + '"><span>' + (i + 1) + '.</span><i style="background:' + esc(p.color) + '"></i><span>' + esc(p.name) + '<span class="sub">' + n + (n === 1 ? ' Firma' : ' Firmen') + '</span></span><span class="num">' + eur(worth) + '</span></li>'; }).join('') + '</ol>';
+    },
+    chat() {
+      return head('Chat') + '<div id="msgs">' + (S.chat.map((c) => { const p = player(c.from); return '<p><b style="color:' + esc(p.color) + '">' + esc(p.name) + '</b>' + esc(c.text) + '</p>'; }).join('') || '<p class="sub">Noch keine Nachrichten.</p>') + '</div><div class="line"><input id="say" maxlength="200" aria-label="Nachricht" placeholder="Nachricht"><button type="button" class="go" data-do="say">Senden</button></div>';
+    },
+    more() {
+      return head('Mehr') + (game.solo ? '<h3>Allein spielen</h3><p>Dein Spielstand liegt in diesem Browser. Wenn du wiederkommst, werden bis zu 8 Stunden nachgerechnet.</p>' + (ui.sure ? '<div class="box"><p>Wirklich alles löschen? Das lässt sich nicht rückgängig machen.</p><div class="line"><button type="button" class="go" data-do="reset">Löschen</button><button type="button" data-do="unsure">Behalten</button></div></div>' : '<div class="wrap"><button type="button" data-do="sure">Neu anfangen</button></div>') :
+        '<h3>Dein Spielcode</h3><p>Mit diesem Code spielst du auf einem anderen Gerät weiter. Gib ihn niemandem, er ist dein Passwort.</p><div class="line"><input id="myCode" readonly value="' + esc(game.code) + '" aria-label="Spielcode"><button type="button" data-do="copy">Kopieren</button></div><h3>Freunde einladen</h3><p>' + (invite.length ? 'Sie geben diese Adresse in der App unter „Einer Welt beitreten“ ein oder öffnen sie im Browser: <b style="user-select:all">' + invite.map(esc).join('</b> oder <b style="user-select:all">') + '</b>. Das geht im gleichen WLAN, solange Map-Tycoon bei dir offen ist.' : 'Schick ihnen die Adresse dieser Welt.') + '</p><div class="wrap"><button type="button" data-do="logout">Abmelden</button></div>') +
+        (desktop ? '<div class="wrap"><button type="button" data-do="menu">Zurück zum Startmenü</button></div>' : '') + '<h3>Karte</h3><button type="button" data-do="terrain" aria-pressed="' + !!ui.terrain + '">' + icon('mountain') + ' Berge in 3D ' + (terrainOn ? 'aus' : 'ein') + 'schalten</button> <button type="button" data-do="life">' + icon('users') + ' Leute auf den Straßen ' + (Life.on ? 'aus' : 'ein') + 'schalten</button><p class="sub" style="margin-top:8px">Neigen und drehen: rechte Maustaste ziehen, am Handy mit zwei Fingern.</p>';
+    },
+  };
+  let terrainOn = false, invite = [];
+  const desktop = window.desktop || null;
+
+  const card = (k, t, price, what, extra) => '<button type="button" class="card ' + (S.me.cash < price ? 'poor' : '') + '" data-do="' + what + '" data-t="' + k + '">' + badge(t.icon, S.me.color) + '<b>' + t.name + '</b><span class="num">' + (what === 'pick' ? 'ab ' + eur(Math.round(price * 0.52)) : eur(price)) + '</span><span class="sub">' + esc(t.text) + ' ' + recipe(t) + '.' + (t.staff ? ' Braucht ' + t.staff[0] + ' Leute.' : '') + (extra ? ' ' + extra : '') + '</span></button>';
+  const firmCard = (b, num, sub) => '<button type="button" class="card" data-do="goto" data-id="' + b.id + '">' + badge(TYPES[b.type].icon, ownerColor(b)) + '<b>' + esc(b.name) + '</b><span class="num">' + num + '</span><span class="sub">' + esc(sub) + '</span></button>';
+
+  function offerRow(o) {
+    const g = GOODS[o.good], fits = mine().filter((b) => E.handles(full(b), o.good)), on = ui.offer === o.id, who = o.seller === NPC ? 'Händler' : player(o.seller).name;
+    let h = '<div class="offer" id="o' + o.id + '">' + icon(g.icon) + '<b>' + nf(o.qty, 1) + ' ' + g.name + '</b><button type="button" data-do="offer" data-id="' + o.id + '" aria-expanded="' + on + '">' + (on ? 'Zuklappen' : 'Kaufen') + '</button><span class="sub">' + eur(o.price) + ' pro ' + g.unit + ', ' + esc(who) + (o.city ? ' aus ' + esc(o.city) : '') + '</span>';
+    if (on) h += '<div class="box">' + (fits.length ? '<div class="line">' + field('oQ', 'Menge', number('oQ', Math.max(1, Math.min(Math.floor(o.qty), Math.floor(S.me.cash / o.price / 1.1) || 1)), Math.floor(o.qty))) + field('oTo', 'Wohin?', sel('oTo', fits.map((b) => [b.id, b.name]))) + '</div><p class="sub">Dazu kommt der Transport, je nach Entfernung bis etwa 10 % vom Warenwert.</p><button type="button" class="go" data-do="buy" data-id="' + o.id + '">Kaufen und liefern lassen</button>' : '<p>Keine deiner Firmen kann ' + g.name + ' aufnehmen. Ein Lagerhaus nimmt alles.</p>') + '</div>';
+    return h + '</div>';
+  }
+
+  function otherFirm(b) {
+    const t = TYPES[b.type], p = b.owner === NPC ? null : player(b.owner);
+    return head(b.name, t.icon, ownerColor(b)) + '<p class="sub">' + t.name + ', Stufe ' + b.level + (b.country >= 0 ? ', ' + esc(E.GEO.countries[b.country][0]) : '') + '</p><p style="margin:8px 0">' + recipe(t) + '.</p>' +
+      '<div class="kpis"><div><b>' + eur(b.worth) + '</b><span>Wert</span></div><div><b>' + esc(p ? p.name : 'Niemand') + '</b><span>Besitzer</span></div></div>' +
+      (b.sale ? '<button type="button" class="go" data-do="buyCompany" data-id="' + b.id + '" data-p="' + b.sale + '"' + (S.me.cash < b.sale ? ' disabled' : '') + '>Für ' + eur(b.sale) + ' kaufen</button>' + (S.me.cash < b.sale ? '<p class="sub" style="margin-top:8px">Dir fehlen noch ' + eur(Math.ceil(b.sale - S.me.cash)) + '.</p>' : '') : '<p>Diese Firma steht nicht zum Verkauf.' + (p ? ' Frag ' + esc(p.name) + ' im Chat.' : '') + '</p>');
+  }
+
+  function ownFirm(b) {
+    const t = TYPES[b.type], m = b.my, f = full(b), out = t.out && Object.keys(t.out)[0], up = E.upgradeCost(f);
+    const site = { country: b.country, wealth: m.wealth };
+    let goods = t.store ? Object.keys(GOODS) : [...Object.keys(t.sell || {}), ...Object.keys(t.in || {}).filter((g) => g !== 'strom'), ...Object.keys(t.out || {})];
+    if (t.store) goods = goods.filter((g) => g !== 'strom').sort((x, y) => (m.stock[y] || 0) - (m.stock[x] || 0));
+    const coming = {}; S.shipments.forEach((s) => { if (s.dest === b.id) coming[s.good] = (coming[s.good] || 0) + s.qty; });
+    const seg = (what, cur, opts) => '<div class="seg" role="group">' + opts.map(([v, n]) => '<button type="button" data-do="set" data-k="' + what + '" data-v="' + v + '" aria-pressed="' + (String(cur) === String(v)) + '">' + n + '</button>').join('') + '</div>';
+    let h = head(b.name, t.icon, S.me.color) + '<p class="sub">' + t.name + ', Stufe ' + b.level + ' von ' + E.MAX_LEVEL + (b.house ? ', im echten Gebäude' : '') + '. Kundschaft hier ×' + nf(m.demand, 2) + '</p>' +
+      '<div class="kpis"><div><b>' + eur(Math.round(m.rev)) + '</b><span>Einnahmen/min</span></div><div><b>' + eur(Math.round(m.exp)) + '</b><span>Ausgaben/min</span></div><div><b>' + signed(m.rev - m.exp) + '</b><span>Gewinn/min</span></div></div>' + (m.exp > m.rev + 1 ? '<p class="sub">Einkäufe fürs Lager zählen sofort als Ausgabe. Nach dem Auffüllen steigt der Gewinn.</p>' : '') + (m.why ? '<p class="warn">' + esc(m.why) + '</p>' : '');
+    if (t.power === 'hub') h += hubBox(b, f);
+    if (t.staff) h += staffBox(b, f);
+    if (t.rent) h += '<h3>Mieter</h3><p><b>' + Math.floor(m.tenants + 1e-6) + ' von ' + m.homes + '</b> Wohnungen sind vermietet. Jede Familie zahlt ' + eur(+E.rentOf(f).toFixed(2)) + ' pro Minute.</p>';
+    if (E.climateFit(b.type, b.pos) < 1) h += '<p class="warn">Falsches Klima: nur 30 % Ertrag.</p>';
+    h += '<div class="wrap">' + (b.level < E.MAX_LEVEL ? '<button type="button" class="go" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>Auf Stufe ' + (b.level + 1) + ' ausbauen, ' + eur(up) + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
+    if (t.sell || t.rent || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
+    if (goods.length) h += '<h3>Waren</h3>' + goods.map((g) => stockRow(b, f, g, site, coming[g] || 0)).join('');
+    if (out) h += '<h3>Was passiert mit ' + GOODS[out].name + '?</h3>' + seg('mode', m.mode, [...(out === 'strom' || out === 'wasser' ? [['haushalte', 'An Haushalte']] : []), ['markt', 'Überschuss verkaufen'], ['lager', 'Behalten']]) + '<p class="sub" style="margin-top:6px">' + ({ haushalte: 'Die Häuser in der Umgebung kaufen alles, was sie brauchen.', markt: 'Was über 60 % Lagerstand liegt, geht an den Großhandel.', lager: 'Bleibt für deine Firmen und den Markt liegen.' })[m.mode] + (out === 'strom' && m.mode !== 'haushalte' ? ' Deine Fabriken nehmen sich den Strom von selbst.' : '') + '</p>';
+    if (t.sell || (t.in && Object.keys(t.in).some((g) => g !== 'strom'))) h += '<h3>Nachschub</h3>' + seg('auto', m.auto, [['alles', 'Automatisch'], ['eigene', 'Nur eigene Firmen'], ['aus', 'Von Hand']]) + '<p class="sub" style="margin-top:6px">Automatisch holt zuerst aus deinen Firmen, sonst vom Großhandel.</p>';
+    h += '<h3>Verwalten</h3><div class="box">' + '<div class="line">' + field('newName', 'Name', '<input id="newName" maxlength="32" value="' + esc(b.name) + '">') + '<button type="button" data-do="rename">Ändern</button></div>' +
+      (b.sale ? '<p>Steht für ' + eur(b.sale) + ' zum Verkauf.</p><button type="button" data-do="unsale">Nicht mehr verkaufen</button>' : '<div class="line">' + field('salePrice', 'An Spieler verkaufen für €', number('salePrice', b.worth)) + '<button type="button" data-do="sale">Anbieten</button></div>') +
+      '<div class="wrap"><button type="button" data-do="set" data-k="on" data-v="' + (m.on ? '' : '1') + '">' + (m.on ? 'Vorübergehend schließen' : 'Wieder öffnen') + '</button>' + (ui.sure ? '<button type="button" class="go" data-do="demolish">Ja, für ' + eur(b.worth * 0.5) + ' abgeben</button>' : '<button type="button" data-do="sure">' + (b.house ? 'An eine NPC-Familie abgeben' : 'Abreißen') + '</button>') + '</div></div>';
+    return h;
+  }
+
+  function staffBox(b, f) {
+    const l = b.my.staff || [], n = E.jobs(f), stars = (x) => (x >= 1.05 ? 'sehr gut' : x >= 0.9 ? 'gut' : 'lernt noch');
+    let h = '<h3>Personal: ' + l.length + ' von ' + n + ' Stellen besetzt</h3>' + (l.length ? '<p class="sub">Löhne zusammen ' + eur(+E.wages(f).toFixed(1)) + ' pro Minute. Tempo ' + nf(E.staffFactor(f) * 100) + ' %.</p>' : '') +
+      l.map((x) => '<div class="family">' + icon('users') + '<b>' + esc(x.name) + '<small>' + stars(x.skill) + ', ' + eur(x.wage) + '/min</small></b><button type="button" data-do="fire" data-w="' + x.id + '">Entlassen</button></div>').join('');
+    if (l.length < n) h += '<div class="box"><b>Bewerbungen</b>' + E.applicants(f, S.now).map((x) => '<div class="family">' + icon('user-plus') + '<b>' + esc(x.name) + '<small>' + stars(x.skill) + ', ' + eur(x.wage) + '/min</small></b><button type="button" data-do="hire" data-w="' + x.id + '">Einstellen</button></div>').join('') + '<p class="sub">Alle 90 Sekunden kommen neue Leute. Einstellen kostet einmal fünf Minutenlöhne.</p><button type="button" class="go" data-do="hire" data-w="all">Alle Stellen besetzen</button></div>';
+    return h;
+  }
+  function hubBox(b, f) {
+    const o = E.unitOutput(Object.assign({}, f, { units: b.units }), S.now), n = (b.units || []).length;
+    return '<h3>Anlagen: ' + n + ' von ' + E.maxUnits(b) + '</h3><p>' + o.solar + ' Solarpanels liefern gerade ' + nf(o.sunPower, 1) + ' MWh/min, ' + o.wind + ' Windräder ' + nf(o.windPower, 1) + ' MWh/min.</p><div class="wrap">' +
+      Object.entries(E.UNITS).map(([k, u]) => '<button type="button" class="go" data-do="units" data-k="' + k + '">' + icon(u.icon) + ' ' + u.name + ' aufstellen, ' + eur(E.unitCost(f, k)) + '</button>').join('') + (n ? '<button type="button" data-do="undoUnit">' + icon('undo-2') + ' Letztes abbauen</button>' : '') + '</div>';
+  }
+
+  function stockRow(b, f, g, site, coming) {
+    const G = GOODS[g], have = b.my.stock[g] || 0, cap = E.capacity(f, g), on = ui.row === g, sellP = E.sellPrice(f, g, S.now), buyP = E.buyPrice(f, g, S.now), t = TYPES[b.type];
+    let h = '<div class="stock"><button type="button" data-do="row" data-g="' + g + '" aria-expanded="' + on + '">' + icon(G.icon) + '<b>' + G.name + '</b><span class="num">' + nf(have, have < 10 ? 1 : 0) + ' / ' + nf(cap) + (coming ? ' <span class="ok">+' + nf(coming) + '</span>' : '') + '</span><span class="fill"><i class="' + (have / cap < 0.15 && !t.store ? 'low' : '') + '" style="width:' + Math.min(100, have / cap * 100).toFixed(1) + '%"></i></span></button>';
+    if (on) {
+      const targets = mine().filter((o) => o.id !== b.id && E.handles(full(o), g)), n = Math.max(1, Math.floor(have / 2)), free = Math.max(1, Math.floor((cap - have - coming) / 2));
+      h += '<div class="box"><p class="sub">Großhandel hier: Einkauf ' + eur(buyP) + ', Verkauf ' + eur(sellP) + (t.sell ? '. Ladenpreis ' + eur(E.localPrice(g, site, S.now) * b.my.price) : '') + '</p>';
+      if (g !== 'strom') h += '<div class="line">' + field('qBuy', 'Einkaufen', number('qBuy', free)) + '<button type="button" data-do="order" data-g="' + g + '">Bestellen</button></div>';
+      if (have >= 1) {
+        h += field('qty', 'Menge zum Abgeben', number('qty', n, Math.floor(have))) + '<div class="wrap" style="margin:0"><button type="button" data-do="dump" data-g="' + g + '">An Großhandel verkaufen</button></div>' +
+          '<div class="line">' + field('oPrice', 'Preis pro ' + G.unit + ' in €', number('oPrice', (G.price * 0.62).toFixed(2), 0, 0.01)) + '<button type="button" data-do="sell" data-g="' + g + '">Am Markt anbieten</button></div>' +
+          (g !== 'strom' && targets.length ? '<div class="line">' + field('sendTo', 'An eigene Firma schicken', sel('sendTo', targets.map((o) => [o.id, o.name]))) + '<button type="button" data-do="send" data-g="' + g + '">Schicken</button></div>' : '');
+      }
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
+  // ---------- Platzieren ----------
+  const needsHouse = (t) => (t.sell && !t.mobile) || !!t.rent;
+  function openHouse(house, want) { open('house', { house, want, id: house.pos.join() }); GameMap.ghost({ pos: house.pos, color: '#ffc93c', house: { ring: house.ring, height: house.height } }); }
+  function startPlacing(type, mode, id) { if (booted) { GameMap.ghost(null); GameMap.range(null); } ui = { view: null }; placing = { type, mode, id }; document.body.classList.add('pick'); render(); }
+  function stopPlacing() { placing = null; document.body.classList.remove('pick'); $('placer').hidden = true; if (booted) { GameMap.ghost(null); GameMap.range(null); } }
+  async function putUnits(pos) {
+    const p = placing, kx = 1 / (111320 * Math.cos(pos[1] * Math.PI / 180)), list = Array.from({ length: p.row }, (_, i) => [pos[0] + (i - (p.row - 1) / 2) * (p.k === 'solar' ? 8.6 : 75) * kx, pos[1]]);
+    for (const q of list) { const why = GameMap.blocked(q); if (why) return toast(why + ' Such dir eine freie Fläche.', 'fehler'); }
+    const r = await act('unit', { id: p.id, k: p.k, list }); if (r.ok) render();
+  }
+  function setSpot(pos, house) {
+    if (placing.mode === 'unit') return putUnits(pos);
+    if (placing.mode === 'build' && needsHouse(TYPES[placing.type])) { if (!house) return toast('Dafür brauchst du ein echtes Haus. Zoome nah ran und tippe eins an.', 'fehler'); return openHouse(house, placing.type); }
+    const t = TYPES[placing.type];
+    placing.house = null; placing.blocked = !!house;
+    placing.pos = placing.house ? placing.house.pos : pos; placing.site = E.siteInfo(placing.pos);
+    GameMap.ghost(placing.site.land ? { type: placing.type, pos: placing.pos, color: S.me.color, icon: t.icon, house: placing.house && { ring: placing.house.ring, height: placing.house.height } } : null);
+    render();
+  }
+  function renderPlacer() {
+    $('placer').hidden = !placing; if (!placing) return;
+    const p = placing, t = TYPES[p.type], s = p.site;
+    if (p.mode === 'unit') {
+      const b = byId.get(p.id), u = E.UNITS[p.k], n = (b.units || []).filter((x) => x[0] === p.k).length;
+      return paint($('placer'), '<div class="row">' + badge(u.icon, S.me.color) + '<div><b>' + u.name + ' aufstellen</b><br><span class="sub">Tippe auf freie Felder im roten Kreis. ' + n + ' stehen schon, eins kostet ' + eur(E.unitCost(full(b), p.k)) + '.</span></div></div><div class="wrap">' + [1, 5].slice(0, p.k === 'solar' ? 2 : 1).map((r) => '<button type="button" data-do="unitRow" data-r="' + r + '" aria-pressed="' + (p.row === r) + '">' + (r === 1 ? 'Einzeln' : 'Reihe mit 5') + '</button>').join('') + '<button type="button" data-do="undoUnit"' + ((b.units || []).length ? '' : ' disabled') + '>Rückgängig</button><button type="button" class="go" data-do="unitsDone">Fertig</button></div>', 'pu');
+    }
+    let h = '<div class="row">' + badge(t.icon, S.me.color) + '<div><b>' + (p.mode === 'move' ? t.name + ' umstellen' : t.name) + '</b><br><span class="sub">' + (!s ? needsHouse(t) ? 'Tippe auf ein echtes Haus. Zoome dafür nah ran.' : 'Tippe auf die Karte. Zoome nah ran, um den genauen Platz zu wählen.' : esc(s.land ? (s.city ? s.city + ', ' : '') + s.countryName : 'Hier ist Wasser. Such dir einen Platz an Land.')) + '</span></div><button type="button" class="x" data-do="stop" aria-label="Abbrechen">' + icon('x') + '</button></div>';
+    if (s && s.land) {
+      const cost = p.mode === 'build' ? E.buildCost(p.type, s, p.house && p.house.size) : p.mode === 'move' ? 20 + E.distKm(byId.get(p.id).pos, p.pos) * 0.3 : 0, f = [];
+      if (t.sell || p.type === 'stromspeicher' || p.type === 'brunnen' || p.type === 'wasserwerk') f.push(['Kundschaft', '×' + nf(s.demand, 2), s.demand > 1 ? 'ok' : s.demand < 0.5 ? 'bad' : '']);
+      f.push(['Boden', '×' + nf(s.ground, 2), '']);
+      if (t.power === 'hub') f.push(['Wind', nf(s.wind * 100) + ' %', s.wind > 0.8 ? 'ok' : '']);
+      if (t.power === 'hub') { const a = Array.from({ length: 24 }, (_, i) => E.sunAt(p.pos, S.now + i * E.DAY_MS / 24)).reduce((x, y) => x + y) / 24; f.push(['Sonne im Tagesschnitt', nf(a * 100) + ' %', a > 0.22 ? 'ok' : a < 0.1 ? 'bad' : '']); }
+      if (t.climate) { const good = E.climateFit(p.type, p.pos) === 1; f.push(['Klima', good ? 'passt' : 'schlecht, nur 30 % Ertrag', good ? 'ok' : 'bad']); }
+      if (p.blocked) f.push(['Achtung:', 'Hier steht ein Haus. Auf freier Fläche sieht man deine Firma besser.', 'bad']);
+      if (p.house) f.push(['Echtes Gebäude', 'Leistung ×' + nf(p.house.size, 2), 'ok']);
+      h += '<div class="facts">' + f.map(([a, b, c]) => '<span>' + a + ' <b class="' + c + '">' + b + '</b></span>').join('') + '</div><button type="button" class="go" data-do="confirm"' + (cost > S.me.cash ? ' disabled' : '') + '>' + (p.mode === 'start' ? 'Hier starten, kostenlos' : (p.mode === 'move' ? 'Hierhin umstellen, ' : 'Hier bauen, ') + eur(Math.ceil(cost))) + '</button>' + (cost > S.me.cash ? ' <span class="bad">Dir fehlen ' + eur(Math.ceil(cost - S.me.cash)) + '.</span>' : '');
+    } else if (!s && p.mode === 'start') h += '<div class="wrap">' + ['eiswagen', 'materialstand'].map((k) => '<button type="button" class="' + (p.type === k ? 'go' : '') + '" data-do="starter" data-t="' + k + '">' + icon(TYPES[k].icon) + ' ' + TYPES[k].name + '</button>').join('') + '</div>';
+    paint($('placer'), h, 'p' + p.mode);
+  }
+
+  // ---------- Klicks ----------
+  const DO = {
+    open: (d) => (ui.view === d.v ? close() || render() : open(d.v)), close: () => { close(); render(); }, stop: () => { stopPlacing(); render(); if (S.me.starter) startPlacing('eiswagen', 'start'); },
+    pick: (d) => startPlacing(d.t, 'build'), starter: (d) => { placing.type = d.t; render(); },
+    async houseType(d) { const h = ui.house, r = await act('build', { type: d.t, pos: h.pos, house: h.house }); if (!r.ok) return; GameMap.ghost(null); open('firm', { id: r.id }); GameMap.fly(h.pos, 18, 58, Life.facing(h)); toast(TYPES[d.t].staff ? 'Das Haus gehört dir. Stell jetzt Personal ein.' : 'Das Haus gehört dir.', 'ziel'); },
+    tab: (d) => { ui.tab = d.v; render(); },
+    async outAll() { const h = ui.house, r = await act('buyOut', { pos: h.pos, house: h.house, i: 'all' }); if (r.ok) { Life.leave(h, r.gone); toast(r.gone + (r.gone === 1 ? ' Familie zieht' : ' Familien ziehen') + ' aus.', 'geld'); } },
+    async out(d) { const h = ui.house, r = await act('buyOut', { pos: h.pos, house: h.house, i: +d.i }); if (r.ok) Life.leave(h, 1); },
+    async haggle(d) { const h = ui.house, r = await act('buyOut', { pos: h.pos, house: h.house, i: +d.i, haggle: true }); if (!r.ok) return; if (r.gone) { Life.leave(h, 1); toast('Einverstanden, sie ziehen aus. Gespart!', 'geld'); } else toast(r.refused + ' lehnt ab und will jetzt mehr.', 'fehler'); },
+    async giveUp(d) { if ((await act('giveUp', { id: d.id }, 'Du hast das Haus aufgegeben.')).ok) { GameMap.ghost(null); close(); render(); } },
+    hire: (d) => act('hire', { id: ui.id, who: d.w }, 'Eingestellt.'), fire: (d) => act('fire', { id: ui.id, who: d.w }),
+    units: (d) => { const b = byId.get(ui.id); startPlacing('stromspeicher', 'unit', b.id); Object.assign(placing, { k: d.k, row: 1 }); GameMap.range(b.pos, E.HUB_KM); GameMap.fly(b.pos, d.k === 'wind' ? 15.2 : 16.6, 45); render(); },
+    unitRow: (d) => { placing.row = +d.r; render(); }, undoUnit: () => act('undoUnit', { id: placing ? placing.id : ui.id }), unitsDone: () => { const i = placing.id; open('firm', { id: i }); },
+    life: () => { Life.on = !Life.on; render(); },
+    goto: (d) => { const b = byId.get(d.id); open('firm', { id: d.id }); GameMap.fly(b.pos, b.house ? 17.8 : 17.4, 55, b.house && Life.facing({ pos: b.pos, ring: b.house.ring }) || undefined); },
+    async confirm() {
+      const p = placing, cmd = p.mode, args = p.mode === 'move' ? { id: p.id, pos: p.pos } : { type: p.type, pos: p.pos, house: p.house ? p.house.house : undefined };
+      const r = await act(cmd, args); if (!r.ok) return;
+      open('firm', { id: r.id || p.id }); GameMap.fly(p.pos, Math.max(17.6, GameMap.map.getZoom()));
+      if (cmd === 'start') toast('Dein Geschäft läuft. Es verkauft und bestellt von allein.', 'ziel');
+    },
+    row: (d) => { ui.row = ui.row === d.g ? null : d.g; const y = $('panel').scrollTop; render(); $('panel').scrollTop = y; },
+    set: (d) => act('settings', { id: ui.id, [d.k]: d.k === 'on' ? !!d.v : d.v }),
+    upgrade: () => act('upgrade', { id: ui.id }, 'Ausgebaut.'), move: () => { const b = byId.get(ui.id); startPlacing(b.type, 'move', b.id); },
+    rename: () => act('settings', { id: ui.id, name: val('newName') }, 'Name geändert.'),
+    sale: () => act('forSale', { id: ui.id, price: +val('salePrice') }, 'Die Firma steht jetzt zum Verkauf.'), unsale: () => act('forSale', { id: ui.id, price: null }),
+    sure: () => { ui.sure = true; render(); }, unsure: () => { ui.sure = false; render(); }, async demolish() { if ((await act('demolish', { id: ui.id }, 'Firma abgegeben.')).ok) { close(); render(); } },
+    order: (d) => act('order', { id: ui.id, good: d.g, qty: +val('qBuy') }, 'Bestellt. Die Lieferung ist unterwegs.'),
+    async dump(d) { const r = await act('dump', { id: ui.id, good: d.g, qty: +val('qty') }); if (r.ok) toast('Verkauft für ' + eur(Math.round(r.sum)), 'geld'); },
+    sell: (d) => act('offer', { id: ui.id, good: d.g, qty: +val('qty'), price: +val('oPrice') }, 'Dein Angebot steht auf dem Weltmarkt.'),
+    send: (d) => act('transfer', { id: ui.id, to: val('sendTo'), good: d.g, qty: +val('qty') }, 'Unterwegs.'),
+    offer: (d) => { ui.offer = ui.offer === d.id ? null : d.id; render(); }, buy: (d) => act('buy', { id: d.id, to: val('oTo'), qty: +val('oQ') }, 'Gekauft.'), cancelOffer: (d) => act('cancelOffer', { id: d.id }),
+    buyCompany: (d) => act('buyCompany', { id: d.id, price: +d.p }, 'Die Firma gehört jetzt dir.'),
+    deal: () => act('deal', { to: val('dTo'), src: val('dSrc'), giveQty: +val('dGQ'), giveGood: val('dGG'), giveCash: +val('dGC'), wantQty: +val('dWQ'), wantGood: val('dWG'), wantCash: +val('dWC') }, 'Vorschlag geschickt.'),
+    yes: (d) => act('answerDeal', { id: d.id, accept: true, at: val('at' + d.id) }, 'Tausch angenommen.'), no: (d) => act('answerDeal', { id: d.id, accept: false }),
+    async say() { const t = val('say'); if (t.trim() && (await act('chat', { text: t })).ok && $('say')) { $('say').value = ''; $('panel').scrollTop = 1e6; } },
+    copy: () => { $('myCode').select(); if (navigator.clipboard) navigator.clipboard.writeText(game.code).then(() => toast('Kopiert.'), () => {}); else { document.execCommand('copy'); toast('Kopiert.'); } },
+    reset: () => game.reset(), async menu() { if (game.flush) await game.flush(); desktop.menu(); }, logout: () => game.logout(), terrain: () => { terrainOn = !terrainOn; GameMap.terrain(terrainOn); render(); },
+  };
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b && S) DO[b.dataset.do](b.dataset); });
+  document.addEventListener('input', (e) => { if (e.target.id === 'price') $('priceOut').textContent = e.target.value; });
+  document.addEventListener('change', (e) => { if (e.target.id === 'price') act('settings', { id: ui.id, price: e.target.value / 100 }); if (e.target.id === 'mGood') { ui.good = e.target.value; render(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S) { if (placing && placing.mode !== 'start') stopPlacing(); else close(); render(); } if (e.key === 'Enter' && e.target.id === 'say') DO.say(); });
+  $('goal').addEventListener('click', () => open('build'));
+
+  function onPick({ pos, firm, house }) {
+    if (!S) return;
+    if (placing) return setSpot(pos, house);
+    if (firm) return open('firm', { id: firm });
+    if (house) return openHouse(house);
+    close(); GameMap.ghost(null); render();
+  }
+
+  // ---------- Suche ----------
+  const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  let names;
+  $('q').addEventListener('input', () => {
+    names = names || E.GEO.cities.map((c) => plain(c[0]));
+    const q = plain($('q').value.trim()), hits = [];
+    if (q.length > 1) for (const test of [(n) => n.startsWith(q), (n) => !n.startsWith(q) && n.includes(q)]) for (let i = 0; i < names.length && hits.length < 6; i++) if (test(names[i])) hits.push(i);
+    $('hits').innerHTML = hits.map((i) => { const c = E.GEO.cities[i]; return '<li><button type="button" data-city="' + i + '">' + esc(c[0]) + ' <small>' + esc(c[4] >= 0 ? E.GEO.countries[c[4]][0] : '') + '</small></button></li>'; }).join('');
+  });
+  const go = (i) => { const c = E.GEO.cities[i]; GameMap.fly([c[1], c[2]], 14.6, 55); $('hits').innerHTML = ''; $('q').value = ''; $('q').blur(); };
+  $('hits').addEventListener('click', (e) => { const b = e.target.closest('[data-city]'); if (b) go(+b.dataset.city); });
+  $('search').addEventListener('submit', (e) => { e.preventDefault(); const b = $('hits').querySelector('button'); if (b) go(+b.dataset.city); });
+
+  // ---------- Start ----------
+  function enter() {
+    document.body.classList.remove('intro'); $('start').hidden = true; seenChat = S.chat.length ? S.chat[S.chat.length - 1].t : 0;
+    if (!booted) return;
+    GameMap.idle(false); GameMap.setWorld(world, S.me.id);
+    if (S.me.starter) { startPlacing('eiswagen', 'start'); GameMap.fly([10.5, 50], 3.6, 0); }
+    else if (mine()[0]) GameMap.fly(mine()[0].pos, 5, 0);
+  }
+  $('colors').innerHTML = COLORS.map((c, i) => '<label style="background:' + c + '"><input type="radio" name="color" value="' + c + '" aria-label="Farbe ' + (i + 1) + '"' + (i ? '' : ' checked') + '></label>').join('');
+  $('join').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('joinBtn').disabled = true;
+    const r = await game.join({ name: $('name').value, color: document.querySelector('[name=color]:checked').value });
+    $('joinBtn').disabled = false; $('joinErr').textContent = r.ok ? '' : r.error;
+  });
+  $('codeBtn').addEventListener('click', async () => { if (!(await game.resume($('code').value.trim()))) $('joinErr').textContent = 'Diesen Spielcode kennt der Server nicht.'; });
+
+  (async () => {
+    let server = false;
+    if (LIVE) try { const h = await (await fetch('api/hello')).json(); server = h.game === 'map-tycoon'; invite = h.invite || []; } catch (e) { /* kein Server */ }
+    game = server ? online() : solo();
+    $('codeBox').hidden = !server;
+    $('hint').textContent = server ? 'Mehrspieler-Welt: Alle hier spielen auf derselben Karte.' : desktop ? '' : 'Du spielst allein in diesem Browser. Für Mehrspieler die Datei „Mehrspieler starten“ öffnen.';
+    await GameMap.init({ onPick, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
+    booted = true; GameMap.idle(true);
+    const play = async () => { if (await game.resume()) return; $('where').hidden = true; $('newFirm').hidden = false; $('name').focus({ preventScroll: true }); };
+    if (!desktop || server) { if (desktop) { $('toMenu').hidden = false; $('toMenu').onclick = () => desktop.menu(); } return play(); }
+    // Desktop-App: erst das Startmenü
+    $('newFirm').hidden = true; $('where').hidden = false; $('addr').value = store.get('addr') || '';
+    const go = (f) => async () => { $('menuErr').textContent = ''; $('where').querySelectorAll('button').forEach((b) => { b.disabled = true; }); const err = await f(); $('where').querySelectorAll('button').forEach((b) => { b.disabled = false; }); if (err) $('menuErr').textContent = err; };
+    const joinWorld = go(() => { const a = $('addr').value.trim(); if (!a) return 'Gib zuerst die Adresse der Welt ein.'; store.set('addr', a); return desktop.join(a); });
+    $('mSolo').onclick = go(async () => { await play(); }); $('mHost').onclick = go(() => desktop.host()); $('mJoinBtn').onclick = joinWorld;
+    $('addr').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); joinWorld(); } });
+    if (desktop.ready) {
+      $('ver').textContent = 'Version ' + await desktop.ready();
+      desktop.checkUpdate().then((u) => {
+        if (!u) return;
+        $('upTitle').textContent = 'Neue Version ' + u.version + ' ist da'; $('upNotes').innerHTML = u.notes.map((n) => '<li>' + esc(n) + '</li>').join(''); $('update').hidden = !!S;
+        $('upLater').onclick = () => { $('update').hidden = true; };
+        $('upGo').onclick = async () => { $('upGo').disabled = $('upLater').disabled = true; $('upGo').textContent = 'Wird geladen'; $('upErr').textContent = ''; $('upBar').hidden = false; const err = await desktop.installUpdate((p) => { $('upBar').value = p; }); if (err) { $('upErr').textContent = err; $('upGo').textContent = 'Noch einmal versuchen'; $('upGo').disabled = $('upLater').disabled = false; $('upBar').hidden = true; } };
+      });
+    }
+    $('toMenu').hidden = false; $('toMenu').onclick = () => { $('newFirm').hidden = true; $('where').hidden = false; };
+  })();
+})();

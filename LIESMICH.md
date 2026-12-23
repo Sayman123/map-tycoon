@@ -1,0 +1,24 @@
+# Map-Tycoon
+
+**Desktop-App (Windows):** `Map-Tycoon-Setup.exe` öffnen. Kann allein spielen, eine Mehrspieler-Welt öffnen und Welten beitreten, ohne Node.js. Spielstände liegen in `%APPDATA%\Map-Tycoon` und bleiben beim Deinstallieren erhalten.
+
+**Allein spielen:** `Allein spielen.html` doppelklicken. Der Spielstand liegt im Browser.
+
+**Mehrspieler:** `Mehrspieler starten.bat` doppelklicken (braucht das kostenlose [Node.js](https://nodejs.org)). Das Fenster zeigt die Adresse für andere im gleichen WLAN. Fragt Windows nach der Firewall, private Netzwerke erlauben. Die Welt wird in `data/welt.json` gespeichert.
+
+Beides braucht Internet für die Straßenkarte.
+
+## Updates
+Die Desktop-App (ab 0.3.0) liest beim Start `update/latest.json` von der Adresse in `app/feed.json`. Gibt es dort eine neuere Version, zeigt sie „Jetzt aktualisieren“. Die neue Version wird geladen, per SHA-256 geprüft und sofort gestartet. Startet sie nicht richtig, nimmt die App wieder die letzte funktionierende.
+
+Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann `node tools/make-update.mjs "Neuerung 1" "Neuerung 2"` und den Ordner `update/` mit auf `main` pushen. Eine neue Installationsdatei braucht es nur, wenn sich `app/boot.js` oder Electron ändert.
+
+## Aufbau
+- `public/engine.js`: alle Spielregeln, Preise und Firmen. Läuft im Server und im Solo-Spiel.
+- `public/map.js`: Weltkarte. `public/life.js`: 3D-Modelle, Fußgänger, Kunden und Autos. `public/ui.js`: Oberfläche.
+- `server.js`: Mehrspieler-Server ohne weitere Pakete. Rechnet alles selbst, der Browser schickt nur Befehle.
+- `app/`: Desktop-App und Icon. Bauen mit `tools/build-app.mjs` und `tools/installer.nsi`.
+- `test/`: Tests der Spielregeln, Start mit `npm test`.
+
+## Quellen
+Straßen und Gebäude: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles, Daten von OpenStreetMap. Länder und Städte: Natural Earth (gemeinfrei). Kartenprogramm: MapLibre GL JS. Symbole: Lucide. Schrift: Rubik.
