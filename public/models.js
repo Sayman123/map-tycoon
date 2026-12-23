@@ -119,15 +119,66 @@ const Models = (() => {
   }
   const CARS = ['limousine', 'kompakt', 'suv', 'transporter', 'taxi'];
 
-  function panel() {               // schaut nach Süden
+  // ---------- Stromanlagen: je drei Stufen Solar und Wind. Panels schauen nach Süden (-y). ----------
+  function panel() {               // Stufe 1: vier blaue Module auf einem einfachen Gestell
+    const m = new Mesh(), rail = '#9aa8b0';
+    for (const x of [-2.2, 0, 2.2]) m.box(x, 0.75, 0, 0.1, 0.1, 1.62, rail).box(x, -0.75, 0, 0.1, 0.1, 0.74, rail).box(x, 0, 0, 0.3, 1.9, 0.12, '#b9bdb8');
+    return m.lean(0, 1.15, 0.52, (q) => {
+      q.box(0, -0.6, 1.08, 5.6, 0.08, 0.08, rail).box(0, 0.6, 1.08, 5.6, 0.08, 0.08, rail);
+      for (let i = 0; i < 4; i++) { const x = -2.16 + i * 1.44; q.box(x, 0, 1.16, 1.38, 2.3, 0.06, '#e4eaee'); for (let k = 0; k < 6; k++) q.box(x - 0.32 + (k % 2) * 0.64, -0.74 + (k >> 1) * 0.74, 1.22, 0.6, 0.69, 0.015, (i + k) % 2 ? '#2a5fae' : '#2f69bd'); }
+    });
+  }
+  function panel2() {              // Stufe 2: großer Tisch mit schwarzen Modulen und Wechselrichter
+    const m = new Mesh(), rail = '#7f8c94';
+    for (const x of [-3, 0, 3]) m.box(x, 1.15, 0, 0.16, 0.16, 2.3, rail).box(x, -1.15, 0, 0.16, 0.16, 0.98, rail).box(x, 0, 0, 0.45, 3, 0.14, '#b9bdb8');
+    m.box(3.3, 1.5, 0.35, 0.7, 0.3, 1, '#f4f7f8').box(3.3, 1.5, 1.35, 0.74, 0.34, 0.14, 'T').box(3.3, 1.34, 0.85, 0.3, 0.03, 0.2, '#59d18b');
+    return m.lean(0, 1.6, 0.52, (q) => {
+      q.box(0, 0, 1.52, 8, 3.9, 0.08, '#1b1e24').box(0, -1.99, 1.5, 8.04, 0.09, 0.14, 'T').box(0, 1.99, 1.5, 8.04, 0.09, 0.14, 'T');
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) { const x = -3.3 + i * 1.32, y = -0.96 + j * 1.92; q.box(x, y, 1.6, 1.25, 1.84, 0.03, (i + j) % 2 ? '#141a2b' : '#19213a'); for (let k = -1; k < 2; k++) q.box(x + k * 0.33, y, 1.63, 0.02, 1.84, 0.008, '#56617e'); q.box(x, y, 1.63, 1.25, 0.03, 0.008, '#56617e'); }
+    });
+  }
+  function tracker() {             // Stufe 3: dreht sich auf einem Mast mit der Sonne
     const m = new Mesh();
-    for (const x of [-2.8, 2.8]) m.box(x, 1.0, 0, 0.14, 0.14, 2.1, '#8c9aa3').box(x, -1.0, 0, 0.14, 0.14, 0.9, '#8c9aa3');
-    return m.lean(0, 1.5, 0.52, (q) => { q.box(0, 0, 1.45, 8, 3.4, 0.1, '#dfe7ec'); for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) q.box(-3.27 + i * 1.31, -0.82 + j * 1.64, 1.55, 1.22, 1.55, 0.04, (i + j) % 2 ? '#1c4a86' : '#24569a'); });
+    m.cyl('z', 0, 0, 0, 1.25, 1.15, 0.35, '#c5c9c4', 18).cyl('z', 0, 0, 0.35, 0.34, 0.27, 3, '#eef2f4', 14).cyl('z', 0, 0, 2.95, 0.46, 0.46, 0.4, 'T', 14).cyl('x', -1.5, 0, 3.6, 0.17, 0.17, 3, '#7f8c94', 10).box(0, 0.5, 0.35, 0.7, 0.45, 1.1, '#f4f7f8').box(0, 0.74, 0.9, 0.35, 0.03, 0.22, '#59d18b');
+    return m.lean(0, 3.6, 0.72, (q) => {
+      for (const x of [-2.4, -0.8, 0.8, 2.4]) q.box(x, 0, 3.68, 0.1, 4.2, 0.12, '#9aa8b0');
+      q.box(0, 0, 3.8, 7, 4.4, 0.07, '#e4eaee');
+      for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { const x = -2.76 + i * 1.38, y = -1.44 + j * 1.44; q.box(x, y, 3.87, 1.3, 1.36, 0.03, (i + j) % 2 ? '#243a8f' : '#2c2f86'); q.box(x, y, 3.9, 1.3, 0.025, 0.008, '#8f9be0').box(x, y, 3.9, 0.025, 1.36, 0.008, '#8f9be0'); }
+      q.box(0, 2.24, 3.76, 7.04, 0.08, 0.16, 'T').box(0, -2.24, 3.76, 7.04, 0.08, 0.16, 'T');
+    });
+  }
+  /** Ein Rotorblatt aus Querschnitten [Höhe über der Nabe, Tiefe, Dicke, Verdrehung], dreimal um die Nabe. */
+  function rotor(m, H, y, secs, tip) {
+    const point = ([z, w, t, turn], k) => { const a = k / 6 * TAU, x = Math.cos(a) * w / 2 - w * 0.18, d = Math.sin(a) * t / 2; return [x * Math.cos(turn) - d * Math.sin(turn), y + x * Math.sin(turn) + d * Math.cos(turn), H + z]; };
+    return m.as(3, (q) => { for (let b = 0; b < 3; b++) {
+      const s = Math.sin(b * TAU / 3), c = Math.cos(b * TAU / 3); q.tf = (p) => [p[0] * c - (p[2] - H) * s, p[1], H + p[0] * s + (p[2] - H) * c];
+      for (let i = 0; i < secs.length - 1; i++) for (let k = 0; k < 6; k++) {
+        const P = [point(secs[i], k), point(secs[i], k + 1), point(secs[i + 1], k + 1), point(secs[i + 1], k)], u = (k + 0.5) / 6 * TAU + secs[i][3], col = hex(tip && (tip.includes(i)) ? '#d93a26' : '#fbfcfc');
+        q.quad(...P, [Math.cos(u), Math.sin(u), 0], col);
+      }
+      q.tf = null;
+    } });
+  }
+  function smallTurbine() {        // Stufe 1: schlanker Mast mit Windfahne
+    const H = 17, m = new Mesh(H); m.speed = 2.6;
+    m.box(0, 0, 0, 1.5, 1.5, 0.3, '#c5c9c4').cyl('z', 0, 0, 0.3, 0.24, 0.13, H - 0.6, '#dfe5e8', 10);
+    for (let i = 0; i < 3; i++) { const a = i * TAU / 3 + 0.5, n = 8; for (let k = 0; k < n; k++) { const f = (k + 0.5) / n; m.box(Math.cos(a) * 4 * f, Math.sin(a) * 4 * f, 11 * (1 - f) - 0.7, 0.05, 0.05, 1.45, '#8c9aa3'); } m.box(Math.cos(a) * 4, Math.sin(a) * 4, 0, 0.5, 0.5, 0.22, '#c5c9c4'); }
+    m.cyl('y', 0, -0.9, H, 0.36, 0.26, 1.9, '#ffffff', 12).cyl('y', 0, 1, H, 0.06, 0.06, 2.2, '#8c9aa3', 6).box(0, 3.2, H - 0.75, 0.08, 1.5, 1.7, 'T').box(0, 3.2, H - 0.1, 0.1, 1.52, 0.3, '#ffffff').ball(0, -1, H, 0.38, 'T', 10);
+    return rotor(m, H, -1.0, [[0.2, 0.3, 0.22, 0.5], [1.1, 0.62, 0.16, 0.4], [3, 0.42, 0.09, 0.2], [4.6, 0.2, 0.04, 0.1]]);
   }
   function turbine() {
     const H = 62, m = new Mesh(H);
     m.cyl('z', 0, 0, 0, 3.4, 3.4, 0.8, '#cfd6d9', 16).cyl('z', 0, 0, 0.8, 1.9, 1.05, H - 1.5, '#f6f8f9', 16).box(0, 1.4, H - 1.4, 2.4, 6, 2.8, '#ffffff').box(0, 4.0, H - 1.4, 2.44, 0.9, 2.84, 'T');
     return m.as(3, (q) => { q.ball(0, -1.9, H, 1.5, '#ffffff', 12); const old = q.tf; for (let k = 0; k < 3; k++) { const a = k * TAU / 3, s = Math.sin(a), c = Math.cos(a); q.tf = (p) => [p[0] * c - (p[2] - H) * s, p[1], H + p[0] * s + (p[2] - H) * c]; q.box(0.2, -2.1, H + 1, 2.2, 0.35, 12, '#ffffff').box(0.05, -2.1, H + 13, 1.7, 0.28, 10, '#ffffff').box(-0.05, -2.1, H + 23, 1.1, 0.2, 6, '#f7faf9').box(-0.05, -2.1, H + 29, 1.0, 0.22, 2.4, '#d93a26'); } q.tf = old; });
+  }
+  function bigTurbine() {          // Stufe 3: hohes Windrad mit roten Blattspitzen, Trafo und Warnlicht
+    const H = 105, m = new Mesh(H); m.speed = 0.6;
+    m.cyl('z', 0, 0, 0, 6.5, 6, 0.7, '#c5c9c4', 24).cyl('z', 0, 0, 0.7, 2.9, 2.5, 34, '#eef2f4', 24).cyl('z', 0, 0, 34.7, 2.5, 2.1, 34, '#f6f8f9', 24).cyl('z', 0, 0, 68.7, 2.1, 1.6, H - 71, '#fbfcfc', 24).cyl('z', 0, 0, 40, 2.47, 2.42, 3, '#d93a26', 24);
+    m.box(0, -2.85, 1.6, 1.3, 0.25, 2.5, '#52697a').box(0, -3.7, 0.7, 1.5, 1.6, 0.85, '#9aa8b0').box(8.5, 1.5, 0, 4, 3, 2.8, '#e6e2d6').box(8.5, 1.5, 2.8, 4.4, 3.4, 0.3, 'T').box(8.5, -0.02, 0.2, 1.4, 0.08, 2.1, '#52697a');
+    loft(m, [[-2.6, 1.7, H - 1.7, H + 1.7, 0.5], [-1.4, 2.2, H - 2.2, H + 2.1, 0.6], [6, 2.2, H - 2.2, H + 2.2, 0.6], [9.6, 1.6, H - 1.5, H + 2.0, 0.5]], '#ffffff'); loft(m, [[4.2, 2.24, H - 2.24, H + 2.24, 0.6], [6, 2.24, H - 2.24, H + 2.24, 0.6]], 'T');
+    m.box(0, 8, H + 2, 2.6, 2.6, 0.2, '#9aa8b0').ball(0, 5.2, H + 2.7, 0.55, '#e23b2e', 8);
+    m.as(3, (q) => q.ball(0, -3.6, H, 2.3, '#ffffff', 16));
+    return rotor(m, H, -3.7, [[1.4, 2.2, 2.0, 0.35], [6, 2.9, 1.5, 0.3], [12, 3.8, 1.0, 0.24], [26, 2.6, 0.6, 0.12], [38, 1.9, 0.4, 0.06], [43, 1.5, 0.3, 0.04], [48, 1.1, 0.2, 0.02], [51, 0.4, 0.1, 0]], [4, 6]);
   }
   function storage() {
     const m = new Mesh(); m.box(0, 0, 0, 26, 17, 0.25, '#cfd3cd');
@@ -146,5 +197,31 @@ const Models = (() => {
   }
 
 
-  return { hex, shadow, Mesh, iceTruck, person, PEOPLE, car, CARS, panel, turbine, storage, well, front };
+  const UNITS = { solar: panel, solar2: panel2, solar3: tracker, wind1: smallTurbine, wind: turbine, wind3: bigTurbine };
+  const pictures = {};
+  /** Kleines Bild eines Modells für die Oberfläche: schräg von vorne, hintere Flächen zuerst gemalt. */
+  function picture(k, paint) {
+    const id = k + paint; if (pictures[id]) return pictures[id];
+    const m = (UNITS[k] || storage)(), v = m.v, S = 432, cv = document.createElement('canvas'), g = cv.getContext('2d'), a = -0.55, sa = Math.sin(a), ca = Math.cos(a), up = 0.42, su = Math.sin(up), cu = Math.cos(up), T = hex(paint), faces = [];
+    const cam = (x, y, z) => { const r = x * ca - y * sa, d = x * sa + y * ca; return [r, -(z * cu + d * su), d * cu - z * su]; };
+    const low = m.pivot ? m.pivot * 0.42 : -1; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let i = 0; i < v.length; i += 30) {
+      const P = [0, 10, 20].map((o) => cam(v[i + o], v[i + o + 1], v[i + o + 2])), n = [v[i + 3], v[i + 4], v[i + 5]], c = v[i + 6] < 0 ? T : [v[i + 6], v[i + 7], v[i + 8]];
+      const l = 0.6 + 0.14 * n[2] + 0.36 * Math.max(0, -0.42 * n[0] - 0.6 * n[1] + 0.68 * n[2]); faces.push([P, c.map((q) => Math.min(255, q * l * 255))]);
+      for (let o = 0; o < 30; o += 10) if (v[i + o + 2] >= low) { const p = P[o / 10]; x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    }
+    const s = (S - 16) / Math.max(x1 - x0, y1 - y0), ox = S / 2 - (x0 + x1) / 2 * s, oy = S / 2 - (y0 + y1) / 2 * s, img = g.createImageData(S, S), Z = new Float32Array(S * S).fill(1e9);
+    for (const [P, c] of faces) {
+      const q = P.map((p) => [p[0] * s + ox, p[1] * s + oy, p[2]]), [A, B, C] = q, D = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]); if (Math.abs(D) < 1e-9) continue;
+      const lo = (i) => Math.max(0, Math.floor(Math.min(A[i], B[i], C[i]))), hi = (i) => Math.min(S - 1, Math.ceil(Math.max(A[i], B[i], C[i])));
+      for (let y = lo(1); y <= hi(1); y++) for (let x = lo(0); x <= hi(0); x++) {
+        const u = ((B[1] - C[1]) * (x - C[0]) + (C[0] - B[0]) * (y - C[1])) / D, w = ((C[1] - A[1]) * (x - C[0]) + (A[0] - C[0]) * (y - C[1])) / D, r = 1 - u - w; if (u < 0 || w < 0 || r < 0) continue;
+        const z = u * A[2] + w * B[2] + r * C[2], i = y * S + x; if (z < Z[i]) { Z[i] = z; img.data.set([c[0], c[1], c[2], 255], i * 4); }
+      }
+    }
+    cv.width = cv.height = S; g.putImageData(img, 0, 0); const out = document.createElement('canvas'), o = out.getContext('2d'); out.width = out.height = S / 3; o.imageSmoothingQuality = 'high'; o.drawImage(cv, 0, 0, S / 3, S / 3);
+    return pictures[id] = out.toDataURL();
+  }
+
+  return { UNITS, picture, hex, shadow, Mesh, iceTruck, person, PEOPLE, car, CARS, storage, well, front };
 })();

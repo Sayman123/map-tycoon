@@ -35,17 +35,17 @@ const Life = (() => {
   const statics = {}, moving = {};
   const put = (set, k) => set[k] || (set[k] = new Batch());
 
-  function mesh(v, pivot) {
+  function mesh(v, pivot, speed) {
     const vao = gl.createVertexArray(), vb = gl.createBuffer(), S = 40; gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
     [[0, 3, 0], [1, 3, 12], [2, 3, 24], [3, 1, 36]].forEach(([i, n, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, S, o); }); gl.bindVertexArray(null);
-    return { vao, vb, count: v.length / 10, pivot: pivot || 0 };
+    return { vao, vb, count: v.length / 10, pivot: pivot || 0, speed: speed || 1 };
   }
   function draw(h, batch) {
     if (!batch.n) return; gl.bindVertexArray(h.vao); if (!batch.ib) { batch.ib = gl.createBuffer(); }
     gl.bindBuffer(gl.ARRAY_BUFFER, batch.ib);
     if (batch.dirty) { const len = batch.n * STRIDE; if (batch.size < batch.d.length) { gl.bufferData(gl.ARRAY_BUFFER, batch.d, gl.DYNAMIC_DRAW); batch.size = batch.d.length; } else gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.d, 0, len); batch.dirty = false; }
     if (h.bound !== batch.ib) { [[4, 4, 0], [5, 2, 16], [6, 3, 24], [7, 3, 36]].forEach(([i, n, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, STRIDE * 4, o); gl.vertexAttribDivisor(i, 1); }); h.bound = batch.ib; }
-    gl.uniform1f(loc.pivot, h.pivot); gl.drawArraysInstanced(gl.TRIANGLES, 0, h.count, batch.n);
+    gl.uniform1f(loc.pivot, h.pivot); if (h.pivot) gl.uniform1f(loc.spin, spin * h.speed % TAU); gl.drawArraysInstanced(gl.TRIANGLES, 0, h.count, batch.n);
   }
 
   // ---------- Flüssigkeit: passt Menge und Schärfe an den Rechner an ----------
@@ -58,7 +58,8 @@ const Life = (() => {
   }
   function sharp() { const r = Math.min(devicePixelRatio || 1, LEVELS[level].dpr); if (Math.abs(map.getPixelRatio() - r) > 0.01) map.setPixelRatio(r); }
 
-  const active = () => anchor && map.getZoom() >= MINZ && ((on && map.getZoom() >= CARZ) || (statics.turbine && statics.turbine.n));
+  const WIND = Object.keys(E.UNITS).filter((k) => E.UNITS[k].kind === 'wind');
+  const active = () => anchor && map.getZoom() >= MINZ && ((on && map.getZoom() >= CARZ) || WIND.some((k) => statics[k] && statics[k].n));
   const layer = {
     id: 'life', type: 'custom', renderingMode: '3d',
     onAdd(m, g) {
@@ -66,18 +67,20 @@ const Life = (() => {
       for (const [k, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const s = gl.createShader(k); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn('Shader:', gl.getShaderInfoLog(s)); gl.attachShader(prog, s); }
       ['p', 'n', 'c', 'part', 'a', 'b', 't', 'u'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog);
       loc = { m: gl.getUniformLocation(prog, 'm'), pivot: gl.getUniformLocation(prog, 'pivot'), spin: gl.getUniformLocation(prog, 'spin') };
-      const M = Models, make = { eiswagen: M.iceTruck(), panel: M.panel(), turbine: M.turbine(), stromspeicher: M.storage(), brunnen: M.well(), front: M.front() };
+      const M = Models, make = { eiswagen: M.iceTruck(), stromspeicher: M.storage(), brunnen: M.well(), front: M.front() };
+      for (const k in M.UNITS) make[k] = M.UNITS[k]();
       M.CARS.forEach((k) => { make['c' + k] = M.car(k); make['d' + k] = M.car(k, true); }); M.PEOPLE.forEach((o, i) => { make['p' + i] = M.person(o); make['q' + i] = M.person(o, true); });
       make.carShadow = M.shadow(new M.Mesh(), 1.02, 2.4, 0.42); make.manShadow = M.shadow(new M.Mesh(), 0.3, 0.3, 0.34);
-      for (const k in make) meshes[k] = mesh(make[k].v, make[k].pivot);
+      for (const k in make) meshes[k] = mesh(make[k].v, make[k].pivot, make[k].speed);
     },
     render(g, args) {
       zoom = map.getZoom(); if (!anchor || zoom < MINZ) return;
-      const now = performance.now(), ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; spin = (spin + dt * 1.3) % TAU;
+      const now = performance.now(), ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; spin = (spin + dt * 1.3) % (TAU * 10);
       const live = on && zoom >= CARZ; if (live) { pace(ms); try { step(dt); } catch (e) { console.warn('Verkehr neu gestartet:', e); sim = new Traffic.Sim(); sig = ''; full = false; } collect(); }
+      if (now - turned > 1000) follow();
       const M = args.defaultProjectionData.mainMatrix, [ax, ay] = anchor.m, m = new Float32Array(16);
       for (let r = 0; r < 4; r++) { m[r] = M[r] * unit; m[4 + r] = -M[4 + r] * unit; m[8 + r] = M[8 + r] * unit; m[12 + r] = M[r] * ax + M[4 + r] * ay + M[12 + r]; }
-      g.useProgram(prog); g.uniformMatrix4fv(loc.m, false, m); g.uniform1f(loc.spin, spin); g.disable(g.CULL_FACE);
+      g.useProgram(prog); g.uniformMatrix4fv(loc.m, false, m); g.disable(g.CULL_FACE);
       if (live && zoom > 15.4) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); if (marks && marks.count) draw(marks, marks.one); for (const k of ['carShadow', 'manShadow']) if (moving[k]) draw(meshes[k], moving[k]); g.depthMask(true); }
       g.disable(g.BLEND); for (const k in statics) draw(meshes[k], statics[k]);
       if (live) for (const k in moving) if (!k.endsWith('Shadow')) draw(meshes[k], moving[k]);
@@ -99,9 +102,16 @@ const Life = (() => {
       if (b.type === 'eiswagen') { put(statics, 'eiswagen').add(p[0], p[1], z, Math.PI / 2, 1.25 * big, 0, c); shops.push(Object.assign(base, { door: [p[0], p[1] - 2.9 * big], open: true, out: [0, -1] })); }
       else if (meshes[b.type]) put(statics, b.type).add(p[0], p[1], z, 0, big, 0, c);
       else if (t.sell && b.owner !== E.NPC) shops.push(Object.assign(base, { door: null, open: !!t.mobile, at: p }));
-      for (const u of b.units || []) { const q = local([u[1], u[2]]), zz = lift([u[1], u[2]]); put(statics, u[0] === 'solar' ? 'panel' : 'turbine').add(q[0], q[1], zz, 0, 1, u[1] * 5e4 % 6, c); }
+      for (const u of b.units || []) { const q = local([u[1], u[2]]), zz = lift([u[1], u[2]]); put(statics, u[0]).add(q[0], q[1], zz, E.UNITS[u[0]].kind === 'solar' && b.pos[1] < 0 ? Math.PI : 0, 1, u[1] * 5e4 % 6, c); }
     }
-    if (sim.foot) doors(); if (map) map.triggerRepaint();
+    follow(); if (sim.foot) doors(); if (map) map.triggerRepaint();
+  }
+  /** Sonnenfolger zeigen von Osten nach Westen immer zur Sonne, nachts nach vorn. */
+  let clock = Date.now(), turned = 0;
+  function follow() {
+    const s = statics.solar3; turned = performance.now(); if (!s || !s.n) return;
+    const h = (((clock % E.DAY_MS) / E.DAY_MS * 24 + anchor.c[0] / 15 + 24) % 24 - 12) / 12 * Math.PI, a = E.sunAt(anchor.c, clock) > 0 ? Math.max(-1.3, Math.min(1.3, h)) : 0, yaw = anchor.c[1] < 0 ? Math.PI + a : -a;
+    for (let i = 0; i < s.n; i++) s.d[i * STRIDE + 3] = yaw; s.dirty = true;
   }
   function setWorld(w, id) { world = w; my = id; colors = {}; w.players.forEach((p) => { colors[p.id] = p.color; }); place(); }
 
@@ -205,7 +215,7 @@ const Life = (() => {
   }
   function start(m) { m.addLayer(layer, 'routes'); sharp(); m.on('moveend', look); setInterval(look, 700); }
   return {
-    start, setWorld, leave, facing, has: (t) => t in { eiswagen: 1, stromspeicher: 1, brunnen: 1 }, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
+    set now(v) { clock = v; }, start, setWorld, leave, facing, has: (t) => t in { eiswagen: 1, stromspeicher: 1, brunnen: 1 }, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
     get sim() { return sim; }, lngLat: (x, y) => new maplibregl.MercatorCoordinate(anchor.m[0] + x * unit, anchor.m[1] - y * unit).toLngLat().toArray(), set level(v) { level = v; fixed = true; sharp(); }, get stats() { return { cars: sim.cars.length, people: sim.walkers.length, goal, level, ms: +frame.toFixed(1), inside: sim.walkers.filter((p) => p.hidden).length, lanes: sim.lanes.length, foot: sim.foot ? sim.foot.links.length : 0, shops: shops.filter((s) => s.open).length, customers: sim.walkers.filter((p) => p.free).length }; },
   };
 })();

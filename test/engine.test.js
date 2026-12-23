@@ -116,6 +116,18 @@ test('Panels brauchen Platz und Nähe zum Speicher', () => {
   ok(E.command(w, p, 'unit', { id, k: 'solar', list: [[12.201, 53.3]] })); no(E.command(w, p, 'unit', { id, k: 'solar', list: [[12.20101, 53.3]] }), /kein Platz/); no(E.command(w, p, 'unit', { id, k: 'wind', list: [[12.23, 53.3]] }), /Zu weit/);
   const c = w.players[p].cash; ok(E.command(w, p, 'undoUnit', { id })); assert.ok(w.players[p].cash > c);
 });
+test('Solar und Wind in drei Stufen, Aufrüsten mit Abstand und Geld', () => {
+  const w = fresh(), p = player(w, 'Anna'), P = w.players[p]; P.starter = false; P.cash = 1e6;
+  const { id } = ok(E.command(w, p, 'build', { type: 'stromspeicher', pos: [12.2, 53.3] })), b = w.buildings[id], put = (k, list) => E.command(w, p, 'unit', { id, k, list });
+  for (const k in E.UNITS) assert.ok(!E.UNITS[k].next || (E.UNITS[E.UNITS[k].next].kind === E.UNITS[k].kind && E.UNITS[E.UNITS[k].next].rate > E.UNITS[k].rate), k);
+  ok(put('solar', [0, 1, 2].map((i) => [12.201 + i * 0.00013, 53.3]))); const noon = (12 - 12.2 / 15) / 24 * E.DAY_MS, one = E.unitOutput(b, noon).total;
+  P.cash = E.unitCost(b, 'solar2') - E.unitCost(b, 'solar') + 1; assert.equal(ok(E.command(w, p, 'upgradeUnits', { id, k: 'solar' })).n, 1); assert.ok(P.cash >= 0 && P.cash < 2);
+  no(E.command(w, p, 'upgradeUnits', { id, k: 'solar' }), /Geld/); P.cash = 1e6; assert.equal(ok(E.command(w, p, 'upgradeUnits', { id, k: 'solar' })).n, 2);
+  assert.ok(Math.abs(E.unitOutput(b, noon).total / one - 2) < 1e-6); assert.deepEqual(E.unitOutput(b, noon).by, { solar2: 3 });
+  ok(put('wind1', [0, 1].map((i) => [12.204 + i * 0.00068, 53.302]))); assert.equal(ok(E.command(w, p, 'upgradeUnits', { id, k: 'wind1' })).n, 1);   // 45 m Abstand reichen nur für eins
+  no(E.command(w, p, 'upgradeUnits', { id, k: 'wind1' }), /Abstand/); no(E.command(w, p, 'upgradeUnits', { id, k: 'solar3' }), /nicht aufrüsten/); no(put('wind3', [[12.205, 53.302]]), /kein Platz/);
+  ok(put('wind3', [[12.207, 53.302]])); assert.ok(E.unitOutput(b, noon).windPower > 0); run(w, 5); ok(E.command(w, p, 'undoUnit', { id })); assert.equal(b.units.length, 5);
+});
 test('Spielstand aus Version 0.2 wird übernommen', () => {
   const O = require('../test/alt-v02.json'), w = E.attach(JSON.parse(JSON.stringify(O.w)), { random }), l = Object.values(w.buildings).filter((b) => b.owner === O.pid);
   const hub = l.find((b) => b.type === 'stromspeicher'); assert.ok(hub.units.length >= 3); assert.ok(l.find((b) => b.type === 'sneakerfabrik').staff.length); E.tick(w, w.now + 600000);

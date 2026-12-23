@@ -77,7 +77,7 @@
     const first = !S; S = v; S.at = Date.now();
     if (v.world) { world = v.world; byId = new Map(world.buildings.map((b) => [b.id, b])); }
     for (const m of v.mine) { const b = byId.get(m.id); if (b) b.my = m; }
-    if (booted) { if (v.world) GameMap.setWorld(world, v.me.id); GameMap.setShips(v.shipments, v.now); }
+    Life.now = v.now; if (booted) { if (v.world) GameMap.setWorld(world, v.me.id); GameMap.setShips(v.shipments, v.now); }
     if (first) enter();
     render();
   }
@@ -126,12 +126,24 @@
   }
   const TABS = {
     Lebensmittel: ['shopping-basket', 'Eis, Snacks und Supermärkte.'], 'Geschäfte': ['store', 'Sneaker, Möbel und Baumaterial.'], Wohnen: ['house', 'Häuser kaufen und an Familien vermieten.'],
-    Strom: ['zap', 'Zuerst ein Speicher, dann Panels und Windräder auf Felder in der Nähe.'], Wasser: ['droplets', 'Trinkwasser für Häuser, Läden und Fabriken.'], Rohstoffe: ['wheat', 'Auf dem Land ist der Boden billig. Achte auf das Klima.'],
+    Strom: ['zap', 'Such dir eine Anlage aus und stell sie selbst auf freie Felder. Der Strom fließt in deinen Speicher und wird verkauft.'], Wasser: ['droplets', 'Trinkwasser für Häuser, Läden und Fabriken.'], Rohstoffe: ['wheat', 'Auf dem Land ist der Boden billig. Achte auf das Klima.'],
     Fabriken: ['factory', 'Machen aus Rohstoffen teure Waren. Brauchen Personal und Strom.'], Lager: ['warehouse', 'Platz für alle Waren.'],
   };
   const near = (a, b) => E.distKm(a, b) < 0.004;
   /** Was über ein Haus bekannt ist: gespeicherter Stand oder die Beschreibung aus den Spielregeln. */
   const houseState = (h) => (world.houses || []).find((x) => Math.abs(x.pos[1] - h.pos[1]) < 0.0001 && near(x.pos, h.pos)) || Object.assign(E.describeHouse(h, h.pos, S.now, h.art), { firma: h.firma, label: h.label });
+  const hubs = () => mine().filter((b) => b.type === 'stromspeicher'), KINDS = { solar: 'Solarenergie', wind: 'Windenergie' };
+  /** Der eigene Speicher, der der Kartenmitte am nächsten ist. */
+  const nearHub = () => { const c = booted ? GameMap.map.getCenter().toArray() : [0, 0]; return hubs().sort((a, b) => E.distKm(a.pos, c) - E.distKm(b.pos, c))[0]; };
+  /** Karten für alle Solar- und Windanlagen. f = Speicher, dessen Bodenpreis gilt. */
+  const unitCards = (f, by) => Object.keys(KINDS).map((kind) => '<h3>' + KINDS[kind] + '</h3>' + Object.entries(E.UNITS).filter(([, u]) => u.kind === kind).map(([k, u]) => {
+    const price = f ? E.unitCost(f, k) : Math.round(u.cost * 0.52), n = by && by[k] || 0;
+    return '<button type="button" class="card unit ' + (S.me.cash < price ? 'poor' : '') + '" data-do="unitPick" data-k="' + k + '"><img src="' + Models.picture(k, S.me.color) + '" alt="" width="72" height="72"><b>' + u.name + '<small>Stufe ' + u.stage + (n ? ', ' + n + ' aufgestellt' : '') + '</small></b><span class="num">' + (f ? '' : 'ab ') + eur(price) + '</span><span class="sub">' + u.text + ' Bis zu ' + nf(u.rate, 2) + ' MWh pro Minute.</span></button>';
+  }).join('')).join('');
+  const upgrades = (b, f) => Object.entries(E.UNITS).filter(([k, u]) => u.next && b.units.some((x) => x[0] === k)).map(([k, u]) => {
+    const p = E.upgradePlan(world.buildings, f, k, S.me.cash), to = E.UNITS[p.to], n = p.list.length;
+    return '<button type="button" data-do="upgradeUnits" data-k="' + k + '"' + (n ? '' : ' disabled') + '>' + icon('arrow-up') + ' ' + (n || p.count) + ' ' + ((n || p.count) === 1 ? u.name : u.many) + ' zu Stufe ' + to.stage + (n ? ', ' + eur(p.cost) : p.tight === p.count ? ', zu wenig Abstand' : ', ' + eur(p.each) + ' pro Stück') + '</button>';
+  }).join('');
   const hubList = () => { const l = mine().filter((b) => b.type === 'stromspeicher'); return l.length ? '<h3>An deinen Speichern aufstellen</h3>' + l.map((b) => firmCard(b, (b.units || []).length + ' Anlagen', 'Antippen, um Panels und Windräder aufzustellen')).join('') : ''; };
   const head = (t, ic, color) => '<div class="head">' + (ic ? badge(ic, color) : '') + '<h2>' + esc(t) + '</h2><button type="button" class="x" data-do="close" aria-label="Schließen">' + icon('x') + '</button></div>';
   function open(view, more) { stopPlacing(); ui = Object.assign({ view }, more); render(); }
@@ -153,7 +165,7 @@
     build() {
       const tab = ui.tab || 'Lebensmittel', real = (t) => (t.sell && !t.mobile) || t.rent;
       return head('Bauen') + '<div class="tabs" role="tablist">' + Object.entries(TABS).map(([g, [ic]]) => '<button type="button" role="tab" data-do="tab" data-v="' + g + '" aria-selected="' + (g === tab) + '">' + icon(ic) + g + '</button>').join('') + '</div>' +
-        '<p class="sub">' + TABS[tab][1] + '</p>' + Object.entries(TYPES).filter(([, t]) => t.group === tab).map(([k, t]) => card(k, t, t.cost, 'pick', real(t) ? 'Braucht ein echtes Haus.' : '')).join('') +
+        '<p class="sub">' + TABS[tab][1] + '</p>' + (tab === 'Strom' ? unitCards(nearHub() && full(nearHub())) + '<h3>Speicher</h3>' : '') + Object.entries(TYPES).filter(([, t]) => t.group === tab).map(([k, t]) => card(k, t, t.cost, 'pick', real(t) ? 'Braucht ein echtes Haus.' : '')).join('') +
         (tab === 'Strom' ? hubList() : '');
     },
     house() {
@@ -268,8 +280,8 @@
   }
   function hubBox(b, f) {
     const o = E.unitOutput(Object.assign({}, f, { units: b.units }), S.now), n = (b.units || []).length;
-    return '<h3>Anlagen: ' + n + ' von ' + E.maxUnits(b) + '</h3><p>' + o.solar + ' Solarpanels liefern gerade ' + nf(o.sunPower, 1) + ' MWh/min, ' + o.wind + ' Windräder ' + nf(o.windPower, 1) + ' MWh/min.</p><div class="wrap">' +
-      Object.entries(E.UNITS).map(([k, u]) => '<button type="button" class="go" data-do="units" data-k="' + k + '">' + icon(u.icon) + ' ' + u.name + ' aufstellen, ' + eur(E.unitCost(f, k)) + '</button>').join('') + (n ? '<button type="button" data-do="undoUnit">' + icon('undo-2') + ' Letztes abbauen</button>' : '') + '</div>';
+    return '<h3>Anlagen: ' + n + ' von ' + E.maxUnits(b) + '</h3><p>Sonne bringt gerade ' + nf(o.sunPower, 1) + ' MWh/min, Wind ' + nf(o.windPower, 1) + ' MWh/min.</p>' +
+      (n ? '<div class="wrap">' + upgrades(b, Object.assign({}, f, { units: b.units })) + '<button type="button" data-do="undoUnit">' + icon('undo-2') + ' Letztes abbauen</button></div>' : '') + unitCards(f, o.by);
   }
 
   function stockRow(b, f, g, site, coming) {
@@ -292,10 +304,11 @@
   // ---------- Platzieren ----------
   const needsHouse = (t) => (t.sell && !t.mobile) || !!t.rent;
   function openHouse(house, want) { open('house', { house, want, id: house.pos.join() }); GameMap.ghost({ pos: house.pos, color: '#ffc93c', house: { ring: house.ring, height: house.height } }); }
-  function startPlacing(type, mode, id) { if (booted) { GameMap.ghost(null); GameMap.range(null); } ui = { view: null }; placing = { type, mode, id }; document.body.classList.add('pick'); render(); }
+  function startPlacing(type, mode, id, more) { if (booted) { GameMap.ghost(null); GameMap.range(null); } ui = { view: null }; placing = Object.assign({ type, mode, id }, more); document.body.classList.add('pick'); render(); }
   function stopPlacing() { placing = null; document.body.classList.remove('pick'); $('placer').hidden = true; if (booted) { GameMap.ghost(null); GameMap.range(null); } }
+  function placeUnits(b, k) { startPlacing('stromspeicher', 'unit', b.id, { k, row: 1 }); GameMap.range(b.pos, E.HUB_KM); GameMap.fly(b.pos, E.UNITS[k].gap < 20 ? 16.6 : 15.2, 45); }
   async function putUnits(pos) {
-    const p = placing, kx = 1 / (111320 * Math.cos(pos[1] * Math.PI / 180)), list = Array.from({ length: p.row }, (_, i) => [pos[0] + (i - (p.row - 1) / 2) * (p.k === 'solar' ? 8.6 : 75) * kx, pos[1]]);
+    const p = placing, kx = 1 / (111320 * Math.cos(pos[1] * Math.PI / 180)), list = Array.from({ length: p.row }, (_, i) => [pos[0] + (i - (p.row - 1) / 2) * E.UNITS[p.k].step * kx, pos[1]]);
     for (const q of list) { const why = GameMap.blocked(q); if (why) return toast(why + ' Such dir eine freie Fläche.', 'fehler'); }
     const r = await act('unit', { id: p.id, k: p.k, list }); if (r.ok) render();
   }
@@ -313,9 +326,9 @@
     const p = placing, t = TYPES[p.type], s = p.site;
     if (p.mode === 'unit') {
       const b = byId.get(p.id), u = E.UNITS[p.k], n = (b.units || []).filter((x) => x[0] === p.k).length;
-      return paint($('placer'), '<div class="row">' + badge(u.icon, S.me.color) + '<div><b>' + u.name + ' aufstellen</b><br><span class="sub">Tippe auf freie Felder im roten Kreis. ' + n + ' stehen schon, eins kostet ' + eur(E.unitCost(full(b), p.k)) + '.</span></div></div><div class="wrap">' + [1, 5].slice(0, p.k === 'solar' ? 2 : 1).map((r) => '<button type="button" data-do="unitRow" data-r="' + r + '" aria-pressed="' + (p.row === r) + '">' + (r === 1 ? 'Einzeln' : 'Reihe mit 5') + '</button>').join('') + '<button type="button" data-do="undoUnit"' + ((b.units || []).length ? '' : ' disabled') + '>Rückgängig</button><button type="button" class="go" data-do="unitsDone">Fertig</button></div>', 'pu');
+      return paint($('placer'), '<div class="row"><img src="' + Models.picture(p.k, S.me.color) + '" alt="" width="64" height="64"><div><b>' + u.name + ' aufstellen</b><br><span class="sub">Tippe auf freie Felder im roten Kreis um ' + esc(b.name) + '. ' + n + (n === 1 ? ' steht' : ' stehen') + ' schon, eins kostet ' + eur(E.unitCost(full(b), p.k)) + '.</span></div></div><div class="wrap">' + [1, 5].slice(0, u.gap < 20 ? 2 : 1).map((r) => '<button type="button" data-do="unitRow" data-r="' + r + '" aria-pressed="' + (p.row === r) + '">' + (r === 1 ? 'Einzeln' : 'Reihe mit 5') + '</button>').join('') + '<button type="button" data-do="undoUnit"' + ((b.units || []).length ? '' : ' disabled') + '>Rückgängig</button><button type="button" class="go" data-do="unitsDone">Fertig</button></div>', 'pu');
     }
-    let h = '<div class="row">' + badge(t.icon, S.me.color) + '<div><b>' + (p.mode === 'move' ? t.name + ' umstellen' : t.name) + '</b><br><span class="sub">' + (!s ? needsHouse(t) ? 'Tippe auf ein echtes Haus. Zoome dafür nah ran.' : 'Tippe auf die Karte. Zoome nah ran, um den genauen Platz zu wählen.' : esc(s.land ? (s.city ? s.city + ', ' : '') + s.countryName : 'Hier ist Wasser. Such dir einen Platz an Land.')) + '</span></div><button type="button" class="x" data-do="stop" aria-label="Abbrechen">' + icon('x') + '</button></div>';
+    let h = '<div class="row">' + badge(t.icon, S.me.color) + '<div><b>' + (p.mode === 'move' ? t.name + ' umstellen' : t.name) + '</b><br><span class="sub">' + (!s ? p.then ? 'Zuerst brauchst du einen Speicher. Tippe auf ein freies Feld, danach stellst du ringsum ' + E.UNITS[p.then].many + ' auf.' : needsHouse(t) ? 'Tippe auf ein echtes Haus. Zoome dafür nah ran.' : 'Tippe auf die Karte. Zoome nah ran, um den genauen Platz zu wählen.' : esc(s.land ? (s.city ? s.city + ', ' : '') + s.countryName : 'Hier ist Wasser. Such dir einen Platz an Land.')) + '</span></div><button type="button" class="x" data-do="stop" aria-label="Abbrechen">' + icon('x') + '</button></div>';
     if (s && s.land) {
       const cost = p.mode === 'build' ? E.buildCost(p.type, s, p.house && p.house.size) : p.mode === 'move' ? 20 + E.distKm(byId.get(p.id).pos, p.pos) * 0.3 : 0, f = [];
       if (t.sell || p.type === 'stromspeicher' || p.type === 'brunnen' || p.type === 'wasserwerk') f.push(['Kundschaft', '×' + nf(s.demand, 2), s.demand > 1 ? 'ok' : s.demand < 0.5 ? 'bad' : '']);
@@ -347,7 +360,8 @@
     async haggle(d) { const h = ui.house, r = await act('buyOut', { pos: h.pos, house: h.house, i: +d.i, haggle: true }); if (!r.ok) return; if (r.gone) { Life.leave(h, 1); toast('Einverstanden, sie ziehen aus. Gespart!', 'geld'); } else toast(r.refused + ' lehnt ab und will jetzt mehr.', 'fehler'); },
     async giveUp(d) { if ((await act('giveUp', { id: d.id }, 'Du hast das Haus aufgegeben.')).ok) { GameMap.ghost(null); close(); render(); } },
     hire: (d) => act('hire', { id: ui.id, who: d.w }, 'Eingestellt.'), fire: (d) => act('fire', { id: ui.id, who: d.w }),
-    units: (d) => { const b = byId.get(ui.id); startPlacing('stromspeicher', 'unit', b.id); Object.assign(placing, { k: d.k, row: 1 }); GameMap.range(b.pos, E.HUB_KM); GameMap.fly(b.pos, d.k === 'wind' ? 15.2 : 16.6, 45); render(); },
+    unitPick(d) { const b = ui.view === 'firm' ? byId.get(ui.id) : nearHub(); if (b) return placeUnits(b, d.k); startPlacing('stromspeicher', 'build', null, { then: d.k }); },
+    async upgradeUnits(d) { const r = await act('upgradeUnits', { id: ui.id, k: d.k }); if (r.ok) toast(r.n + (r.n === 1 ? ' Anlage' : ' Anlagen') + ' aufgerüstet.', 'ziel'); },
     unitRow: (d) => { placing.row = +d.r; render(); }, undoUnit: () => act('undoUnit', { id: placing ? placing.id : ui.id }), unitsDone: () => { const i = placing.id; open('firm', { id: i }); },
     kinds: () => { GameMap.kinds(!GameMap.kindsOn); legend(); render(); },
     life: () => { Life.on = !Life.on; render(); },
@@ -355,6 +369,7 @@
     async confirm() {
       const p = placing, cmd = p.mode, args = p.mode === 'move' ? { id: p.id, pos: p.pos } : { type: p.type, pos: p.pos, house: p.house ? p.house.house : undefined };
       const r = await act(cmd, args); if (!r.ok) return;
+      if (p.then) { placeUnits(byId.get(r.id), p.then); return toast('Der Speicher steht. Jetzt kommen die ' + E.UNITS[p.then].many + '.', 'ziel'); }
       open('firm', { id: r.id || p.id }); GameMap.fly(p.pos, Math.max(17.6, GameMap.map.getZoom()));
       if (cmd === 'start') toast('Dein Geschäft läuft. Es verkauft und bestellt von allein.', 'ziel');
     },

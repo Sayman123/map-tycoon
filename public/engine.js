@@ -64,10 +64,15 @@
     lager:      { name: 'Lagerhaus',         group: 'Lager', cost: 2000,  icon: 'warehouse',  store: 1000, text: 'Lagert alle Waren. Gut zum Handeln zwischen Ländern.' },
   };
 
-  // Solarpanels und Windräder: gehören zu einem Stromspeicher. rate = MWh pro Minute bei voller Leistung
+  // Solarpanels und Windräder: gehören zu einem Stromspeicher. rate = MWh pro Minute bei voller Leistung,
+  // gap = Mindestabstand in Metern, step = Abstand in einer Reihe, even < 1 = gleichmäßiger bei wenig Sonne oder Wind
   const UNITS = {
-    solar: { name: 'Solarpanel', cost: 150, rate: 0.25, gap: 7, icon: 'sun' },
-    wind:  { name: 'Windrad', cost: 1300, rate: 0.7, gap: 60, icon: 'fan' },
+    solar:  { kind: 'solar', stage: 1, next: 'solar2', name: 'Solarpanel', many: 'Solarpanels', cost: 150, rate: 0.25, even: 1, gap: 7, step: 8.6, icon: 'sun', text: 'Günstiger Einstieg.' },
+    solar2: { kind: 'solar', stage: 2, next: 'solar3', name: 'Hochleistungspanel', many: 'Hochleistungspanels', cost: 420, rate: 0.5, even: 1, gap: 7, step: 8.6, icon: 'sun', text: 'Doppelter Strom auf gleichem Platz.' },
+    solar3: { kind: 'solar', stage: 3, name: 'Sonnenfolger', many: 'Sonnenfolger', cost: 1100, rate: 0.85, even: 0.6, gap: 7, step: 8.6, icon: 'sun', text: 'Dreht sich mit der Sonne und liefert auch morgens und abends viel.' },
+    wind1:  { kind: 'wind', stage: 1, next: 'wind', name: 'Kleinwindrad', many: 'Kleinwindräder', cost: 350, rate: 0.16, even: 1, gap: 14, step: 18, icon: 'fan', text: 'Passt fast überall hin, läuft auch nachts.' },
+    wind:   { kind: 'wind', stage: 2, next: 'wind3', name: 'Windrad', many: 'Windräder', cost: 1300, rate: 0.7, even: 1, gap: 60, step: 75, icon: 'fan', text: 'Braucht 60 m Abstand zum nächsten.' },
+    wind3:  { kind: 'wind', stage: 3, name: 'Großwindrad', many: 'Großwindräder', cost: 3800, rate: 1.9, even: 0.7, gap: 110, step: 125, icon: 'fan', text: 'Ragt in den stetigen Wind weit oben. Braucht 110 m Abstand.' },
   };
   const HUB_KM = 0.8;
   const maxUnits = (b) => 40 + 40 * b.level;
@@ -176,10 +181,24 @@
   const windAt = (b, now) => b.wind * (0.8 + 0.4 * Math.abs(Math.sin(now / 200000 + b.pos[0])));
   /** Aktuelle Leistung aller Panels und Windräder eines Speichers in MWh pro Minute. */
   function unitOutput(b, now) {
-    let solar = 0, wind = 0;
-    for (const u of b.units || []) if (u[0] === 'solar') solar++; else wind++;
-    const s = solar * UNITS.solar.rate * sunAt(b.pos, now), n = wind * UNITS.wind.rate * windAt(b, now);
-    return { solar, wind, total: s + n, sunPower: s, windPower: n };
+    const by = {}, sum = { solar: 0, wind: 0 }, count = { solar: 0, wind: 0 }, sun = sunAt(b.pos, now), wind = windAt(b, now);
+    for (const u of b.units || []) by[u[0]] = (by[u[0]] || 0) + 1;
+    for (const k in by) { const u = UNITS[k]; count[u.kind] += by[k]; sum[u.kind] += by[k] * u.rate * Math.pow(u.kind === 'solar' ? sun : wind, u.even); }
+    return { by, solar: count.solar, wind: count.wind, total: sum.solar + sum.wind, sunPower: sum.solar, windPower: sum.wind };
+  }
+  /** Mindestabstand zweier Anlagen: große Windräder halten auch von kleineren mehr Abstand. */
+  const unitGap = (a, b) => (UNITS[a].kind === 'wind' && UNITS[b].kind === 'wind' ? (UNITS[a].gap + UNITS[b].gap) / 2 : Math.min(UNITS[a].gap, UNITS[b].gap));
+  const unitsNear = (buildings, b) => buildings.filter((o) => o.units && Math.abs(o.pos[1] - b.pos[1]) < 0.05).flatMap((o) => o.units);
+  /** Welche Anlagen der Art k sich mit diesem Geld auf die nächste Stufe bringen lassen. tight = zu wenig Abstand. */
+  function upgradePlan(buildings, b, k, cash) {
+    const to = UNITS[k].next, each = unitCost(b, to) - unitCost(b, k), all = unitsNear(buildings, b), grown = new Set(), plan = { to, each, list: [], tight: 0, count: 0 };
+    b.units.forEach((u, i) => {
+      if (u[0] !== k) return; plan.count++;
+      if (all.some((x) => (x[1] !== u[1] || x[2] !== u[2]) && distKm([x[1], x[2]], [u[1], u[2]]) * 1000 < unitGap(grown.has(x[1] + ',' + x[2]) ? to : x[0], to))) { plan.tight++; return; }
+      if ((plan.list.length + 1) * each > cash) return;
+      plan.list.push(i); grown.add(u[1] + ',' + u[2]);
+    });
+    plan.cost = plan.list.length * each; return plan;
   }
   function climateFit(type, pos) {
     const c = TYPES[type].climate, lat = Math.abs(pos[1]);
@@ -620,16 +639,25 @@
       if (!Array.isArray(a.list) || !a.list.length || a.list.length > 10) fail('Ungültiger Ort.');
       const list = a.list.map(place);
       if (b.units.length + list.length > maxUnits(b)) fail('Mehr als ' + maxUnits(b) + ' passen nicht an diesen Speicher. Bau ihn aus.');
-      const taken = Object.values(w.buildings).filter((o) => o.units && Math.abs(o.pos[1] - b.pos[1]) < 0.05).flatMap((o) => o.units);
+      const taken = unitsNear(Object.values(w.buildings), b);
       const fresh = [];
       for (const q of list) {
         if (distKm(q, b.pos) > HUB_KM) fail('Zu weit weg. Höchstens 800 m vom Speicher.');
-        if (distKm(q, b.pos) < 0.012 || taken.concat(fresh).some((x) => distKm([x[1], x[2]], q) * 1000 < Math.min(u.gap, UNITS[x[0]].gap))) fail('Hier ist kein Platz mehr. Geh ein Stück weiter.');
+        if (distKm(q, b.pos) < 0.012 || taken.concat(fresh).some((x) => distKm([x[1], x[2]], q) * 1000 < unitGap(a.k, x[0]))) fail('Hier ist kein Platz mehr. Geh ein Stück weiter.');
         fresh.push([a.k, +q[0].toFixed(6), +q[1].toFixed(6)]);
       }
       if (list.some((q) => !siteInfo(q).land)) fail('Hier ist Wasser. Such dir einen Platz an Land.');
       pay(p, unitCost(b, a.k) * list.length); b.units.push(...fresh); w.rev++;
       return { n: fresh.length };
+    },
+    upgradeUnits(w, p, a) {
+      const b = mine(w, p, a.id);
+      if (!b.units || !has(UNITS, a.k) || !UNITS[a.k].next) fail('Das lässt sich nicht aufrüsten.');
+      const plan = upgradePlan(Object.values(w.buildings), b, a.k, p.cash);
+      if (!plan.count) fail('Davon steht hier nichts.');
+      if (!plan.list.length) fail(plan.tight === plan.count ? 'Die nächste Stufe braucht mehr Abstand. Bau dafür einige ab oder stell sie woanders auf.' : 'Dafür reicht dein Geld nicht.');
+      pay(p, plan.cost); for (const i of plan.list) b.units[i] = [plan.to, b.units[i][1], b.units[i][2]]; w.rev++;
+      return { n: plan.list.length };
     },
     undoUnit(w, p, a) {
       const b = mine(w, p, a.id);
@@ -850,5 +878,5 @@
     return v;
   }
 
-  return { UNITS, maxUnits, unitCost, unitOutput, HUB_KM, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
+  return { UNITS, maxUnits, unitCost, upgradePlan, unitOutput, HUB_KM, jobs, staffFactor, wages, applicants, HIRE_MS, describeHouse, residents, houseCost, rentOf, GOODS, TYPES, GOALS, MAX_LEVEL, DAY_MS, NPC, GEO, create, attach, tick, join, command, view, siteInfo, localPrice, buyPrice, sellPrice, buildCost, upgradeCost, footprint, capacity, handles, power, efficiency, climateFit, sunAt, distKm, freight, travelMs, Oops };
 });

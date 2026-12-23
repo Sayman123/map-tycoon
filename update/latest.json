@@ -1,11 +1,11 @@
 {
-  "version": "0.4.0",
-  "file": "game-0.4.0.json.gz",
-  "size": 1446867,
-  "sha256": "19c139a0fb4a968012296b10f694169a911c3f6e9a700c26354e9e521eab3b60",
+  "version": "0.5.0",
+  "file": "game-0.5.0.json.gz",
+  "size": 1454500,
+  "sha256": "494312c8dce73e41be7ebb519ffc8cb18b27d28591a059a9088ec259e523a4b6",
   "notes": [
-    "Echter Verkehr: Autos halten Abstand, Leute laufen auf Gehwegen",
-    "Hausfarben: grün bewohnt, gelb leer, blau Firma zu kaufen",
-    "Neue Auto- und Menschenmodelle, läuft flüssiger"
+    "Solar und Wind lassen sich jetzt aufstellen: im Baumenü unter Strom",
+    "Je drei Stufen mit eigenen 3D-Modellen, alte Anlagen aufrüstbar",
+    "Sonnenfolger drehen sich mit der Sonne"
   ]
 }
