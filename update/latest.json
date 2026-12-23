@@ -1,11 +1,11 @@
 {
-  "version": "0.10.0",
-  "file": "game-0.10.0.json.gz",
-  "size": 1558932,
-  "sha256": "9fcf27b0309fafba0c0d0692a9a798018d04e9e2698d1a9c6d45d65ab00a4dc7",
+  "version": "0.11.0",
+  "file": "game-0.11.0.json.gz",
+  "size": 1570246,
+  "sha256": "31cb8acf2dfabc911f3f1419cdabda6dc68d1d1e15a00c239435c0d6cb9f103d",
   "notes": [
-    "Karriere: Arbeite dich vom Straßenverkäufer zum Weltkonzern hoch, jeder Rang schaltet neue Gebäude frei",
-    "Rivalen: Sechs Firmen eröffnen in deiner Nähe und unterbieten dich, du kannst sie verdrängen oder aufkaufen",
-    "Deine Marke: Name, Farbe und Logo stehen auf Läden, Schildern und LKW, Werbung bringt mehr Kunden"
+    "Aufträge: Stadtfeste, Hotels und Baustellen fragen bei dir an, du bekommst Geld und Bekanntheit",
+    "Bank: Leih dir Geld, wachse schneller und zahle laufend Zinsen",
+    "Ereignisse: Hitzewelle, Stadtfest, Bauboom oder Sturm verändern, was die Leute kaufen, und Stürme legen Stromleitungen lahm"
   ]
 }

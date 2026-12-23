@@ -21,11 +21,12 @@
 
   let game, S = null, world = { buildings: [], players: [] }, byId = new Map(), ui = { view: null }, placing = null, seenChat = 0, booted = false;
 
+  const known = new Set();
   function toast(text, kind) {
     if (kind === 'rang' && booted && S) return;                 // dafür gibt es die große Feier
     const d = document.createElement('div'); d.textContent = text; if (kind) d.className = kind;
     $('toasts').append(d); while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
-    setTimeout(() => d.remove(), kind === 'ziel' || kind === 'rivale' ? 8000 : 4500);
+    setTimeout(() => d.remove(), /ziel|rivale|ereignis/.test(kind) ? 8000 : 4500);
   }
 
   // ---------- Verbindung ----------
@@ -79,7 +80,7 @@
     if (v.world) { world = v.world; byId = new Map(world.buildings.map((b) => [b.id, b])); }
     for (const m of v.mine) { const b = byId.get(m.id); if (b) b.my = m; }
     Life.now = v.now; if (booted) { if (v.world) GameMap.setWorld(world, v.me.id); GameMap.setShips(v.shipments, v.now); }
-    if (booted) Cargo.rival(v.me.plan); if (first) enter(); else if (v.me.rank > rank) party(v.me.rank);
+    E.setFronts(E.eventFronts(v.affairs.news, v.now)); if (booted) Cargo.rival(v.me.plan); if (first) enter(); else if (v.me.rank > rank) party(v.me.rank);
     render();
   }
   const locked = (k) => (E.allowed(S.me, k) ? '' : E.RANKS[E.rankFor(k)].name);
@@ -89,7 +90,7 @@
   const ownerColor = (b) => (b.owner === NPC ? '#6d7f8a' : player(b.owner).color);
 
   // ---------- Anzeige ----------
-  const BAR = [['build', 'hammer', 'Bauen'], ['firms', 'store', 'Firmen'], ['market', 'coins', 'Markt'], ['concern', 'briefcase', 'Konzern'], ['rank', 'users', 'Mitspieler'], ['more', 'settings', 'Mehr']];
+  const BAR = [['build', 'hammer', 'Bauen'], ['firms', 'store', 'Firmen'], ['jobs', 'clipboard-list', 'Aufträge'], ['market', 'coins', 'Markt'], ['concern', 'briefcase', 'Konzern'], ['rank', 'users', 'Mitspieler'], ['more', 'settings', 'Mehr']];
   /** Gleicht vorhandenes HTML an, statt es zu ersetzen. So bleiben Eingaben und Fokus erhalten. */
   function morph(a, b) {
     for (let i = 0; i < b.childNodes.length; i++) {
@@ -122,7 +123,8 @@
     if (g) $('goal').innerHTML = '<b>Ziel ' + g.nr + ' von ' + g.of + ', Belohnung ' + eur(g.reward) + '</b>' + esc(g.text); else if (open) $('goal').innerHTML = '<b>Nächster Rang: ' + R.name + '</b>' + esc(open[0]) + ': ' + (open[3] ? eur(open[1]) + ' von ' + eur(open[2]) : nf(open[1]) + ' von ' + nf(open[2]));
     if (ui.view === 'chat') seenChat = S.chat.length ? S.chat[S.chat.length - 1].t : 0;
     const news = { deals: S.deals.filter((d) => d.to === S.me.id).length, chat: S.chat.filter((c) => c.t > seenChat && c.from !== S.me.id).length };
-    news.rank = news.deals + news.chat;
+    news.rank = news.deals + news.chat; if (ui.view === 'jobs') for (const j of S.me.jobs) known.add(j.id); news.jobs = S.me.jobs.filter((j) => (j.end ? j.kind === 'liefern' && S.affairs.stock[j.good] >= j.qty - j.have : !known.has(j.id))).length;
+    const ev = S.affairs.news; $('news').hidden = !ev.length || !!S.me.starter; if (ev.length) paint($('news'), ev.map((e) => { const x = E.EVENTS[e.k]; return '<button type="button" data-do="open" data-v="jobs"><i style="background:' + x.color + '">' + icon(x.icon) + '</i><span><b>' + x.name + (x.km && e.city ? ' bei ' + esc(e.city) : '') + '</b><small>noch ' + time(e.t1 - S.now) + '</small></span></button>'; }).join(''), 'news');
     const now = TEAM.some(([v]) => v === ui.view) ? 'rank' : ui.view === 'firm' || ui.view === 'depot' ? 'firms' : ui.view === 'house' ? 'build' : ui.view, bar = BAR.filter(([v]) => v !== 'rank' || !game.solo).map(([v, i, n]) => '<button type="button" data-do="open" data-v="' + v + '" class="' + (v === 'build' ? 'main' : '') + '" aria-pressed="' + (now === v) + '">' + icon(i) + n + (news[v] ? '<em>' + news[v] + '</em>' : '') + '</button>').join('');
     paint($('bar'), bar, 'bar');
     const v = VIEWS[ui.view]; $('panel').hidden = !v || !!placing; document.body.classList.toggle('side', !$('panel').hidden);
@@ -239,6 +241,7 @@
       return team('chat') + '<div id="msgs">' + (S.chat.map((c) => { const p = player(c.from); return '<p><b style="color:' + esc(p.color) + '">' + esc(p.name) + '</b>' + esc(c.text) + '</p>'; }).join('') || '<p class="sub">Noch keine Nachrichten.</p>') + '</div><div class="line"><input id="say" maxlength="200" aria-label="Nachricht" placeholder="Nachricht"><button type="button" class="go" data-do="say">Senden</button></div>';
     },
     concern: () => Konzern.view(),
+    jobs: () => jobsView(),
     more() {
       return head('Mehr') + (game.solo ? '<h3>Allein spielen</h3><p>Dein Spielstand liegt in diesem Browser. Wenn du wiederkommst, werden bis zu 8 Stunden nachgerechnet.</p>' + (ui.sure ? '<div class="box"><p>Wirklich alles löschen? Das lässt sich nicht rückgängig machen.</p><div class="line"><button type="button" class="go" data-do="reset">Löschen</button><button type="button" data-do="unsure">Behalten</button></div></div>' : '<div class="wrap"><button type="button" data-do="sure">Neu anfangen</button></div>') :
         '<h3>Dein Spielcode</h3><p>Mit diesem Code spielst du auf einem anderen Gerät weiter. Gib ihn niemandem, er ist dein Passwort.</p><div class="line"><input id="myCode" readonly value="' + esc(game.code) + '" aria-label="Spielcode"><button type="button" data-do="copy">Kopieren</button></div><h3>Freunde einladen</h3><p>' + (invite.length ? 'Sie geben diese Adresse in der App unter „Einer Welt beitreten“ ein oder öffnen sie im Browser: <b style="user-select:all">' + invite.map(esc).join('</b> oder <b style="user-select:all">') + '</b>. Das geht im gleichen WLAN, solange Map-Tycoon bei dir offen ist.' : 'Schick ihnen die Adresse dieser Welt.') + '</p><div class="wrap"><button type="button" data-do="logout">Abmelden</button></div>') +
@@ -286,6 +289,7 @@
     const needs = E.needsGoods(t), parts = [['jetzt', 'Überblick'], ...(goods.length || t.rent || t.charge ? [['ware', t.rent ? 'Miete' : t.charge ? 'Preis' : 'Preise']] : []), ...(t.staff ? [['leute', 'Personal']] : []), ['mehr', 'Mehr']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
     h += '<div class="seg parts" role="tablist">' + parts.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === part) + '" aria-selected="' + (k === part) + '">' + n + '</button>').join('') + '</div>';
     if (part === 'jetzt') {
+      for (const e of S.affairs.news) { const x = E.EVENTS[e.k], up = Object.keys(x.boost).filter((g) => t.sell && t.sell[g]); if (up.length && E.eventHere(e, b.pos)) h += '<p class="trip">' + icon(x.icon) + '<span><b>' + x.name + '</b><small>' + up.map((g) => GOODS[g].name + ' ×' + nf(x.boost[g], 1)).join(', ') + '</small></span></p>'; }
       if (needs) h += supplyBox(b, f);
       if (t.power === 'hub') h += hubBox(b, f);
       if (t.charge) h += chargeBox();
@@ -346,7 +350,7 @@
   function hubBox(b, f) {
     const o = E.unitOutput(Object.assign({}, f, { units: b.units }), S.now), n = (b.units || []).length, w = E.weather(b.pos, S.now);
     const total = o.sunPower + o.windPower, out = (b.units || []).length + (b.poles || []).length, have = b.my.stock.strom || 0, cap = E.capacity(f, 'strom');
-    return '<h3>Gespeicherter Strom<span class="num">' + nf(have, 1) + ' von ' + nf(cap) + ' MWh</span></h3>' + bar(have, cap) + '<p class="trip">' + icon(SKY[w.kind] || 'cloud-sun') + '<span><b>' + w.name + '</b><small>Solar ×' + nf(w.sun, 1) + ', Wind ×' + nf(w.wind, 1) + '</small></span></p><div class="kpis"><div><b>' + nf(o.sunPower, 1) + '</b><span>Sonne, MWh/min</span></div><div><b>' + nf(o.windPower, 1) + '</b><span>Wind, MWh/min</span></div><div><b>' + n + ' / ' + E.maxUnits(b) + '</b><span>Anlagen</span></div></div>' +
+    return (b.broken ? '<div class="box"><p><b>Sturmschaden</b><br>Es kommt kein Strom mehr an. Die Stadtwerke reparieren es in ' + time(b.broken - S.now) + ' kostenlos, dein Trupp sofort.</p><button type="button" class="go" data-do="repair" data-id="' + b.id + '"' + (S.me.cash < E.repairCost(f) ? ' disabled' : '') + '>Sofort reparieren, ' + eur(E.repairCost(f)) + '</button></div>' : '') + '<h3>Gespeicherter Strom<span class="num">' + nf(have, 1) + ' von ' + nf(cap) + ' MWh</span></h3>' + bar(have, cap) + '<p class="trip">' + icon(SKY[w.kind] || 'cloud-sun') + '<span><b>' + w.name + '</b><small>Solar ×' + nf(w.sun, 1) + ', Wind ×' + nf(w.wind, 1) + '</small></span></p><div class="kpis"><div><b>' + nf(o.sunPower, 1) + '</b><span>Sonne, MWh/min</span></div><div><b>' + nf(o.windPower, 1) + '</b><span>Wind, MWh/min</span></div><div><b>' + n + ' / ' + E.maxUnits(b) + '</b><span>Anlagen</span></div></div>' +
       (n ? '<div class="wrap">' + upgrades(b, Object.assign({}, f, { units: b.units })) + '<button type="button" data-do="undoUnit">' + icon('undo-2') + ' Letztes abbauen</button></div>' : '') + unitCards(f, o.by) +
       '<h3>Leitungen</h3><button type="button" class="card unit" data-do="masts" data-id="' + b.id + '"><img src="' + Models.picture('mast', S.me.color) + '" alt="" width="72" height="72"><b>Strommasten</b><span class="num">' + eur(E.mastCost(f)) + '</span><span class="sub">Dieser Speicher sammelt nur von Anlagen im Umkreis von 800 m. Mit Masten holst du auch Strom von weiter weg.</span>' + ((b.poles || []).length ? '<span class="flow"><i class="out">' + icon('zap') + b.poles.length + ' stehen</i></span>' : '') + '</button>';
   }
@@ -455,7 +459,7 @@
 
   // ---------- Konzern: Karriere, Marke, Rivalen ----------
   const Konzern = (() => {
-    const PARTS = [['rang', 'Karriere'], ['marke', 'Marke'], ['rivalen', 'Rivalen']], C = () => S.concern;
+    const PARTS = [['rang', 'Karriere'], ['marke', 'Marke'], ['rivalen', 'Rivalen'], ['bank', 'Bank']], C = () => S.concern;
     const meter = (a, b) => '<div class="meter"><i style="width:' + Math.min(100, Math.max(0, a / b * 100)).toFixed(1) + '%"></i></div>';
     const things = (r) => r.open.map((k) => '<span class="thing"><img src="' + Models.picture(k, S.me.color) + '" alt="" width="56" height="56">' + (TYPES[k] || E.UNITS[k]).name + '</span>').join('');
     function career() {
@@ -477,6 +481,12 @@
           return '<div class="ad">' + badge(low ? 'lock' : a.icon, low ? '#9aa9b3' : S.me.color) + '<span><b>' + a.name + '</b><small>' + (low ? 'Ab Rang ' + E.RANKS[a.rank].name : a.text + ' ' + nf(a.pull * 100) + ' % mehr Kunden für ' + a.min + ' Minuten.') + '</small></span>' + (low ? '' : on ? '<em>läuft noch ' + time(on.until - S.now) + '</em>' : '<button type="button" data-do="advert" data-k="' + k + '" data-id="' + at.id + '"' + (S.me.cash < cost ? ' disabled' : '') + '>' + eur(cost) + '</button>') + '</div>';
         }).join('') : '<p class="sub">Werbung lohnt sich, sobald du einen Laden hast.</p>');
     }
+    function bank() {
+      const A = S.affairs, debt = S.me.debt || 0, free = Math.max(0, Math.floor((A.limit - debt) / 100) * 100), day = debt * A.rate, steps = (max) => [...new Set([0.25, 0.5, 1].map((k) => (k === 1 ? max : Math.round(max * k / 100) * 100)))].filter((n) => n >= 100);
+      return '<p class="sub">Mit einem Kredit wächst du schneller. Dafür zahlst du laufend Zinsen, bis alles zurückgezahlt ist.</p><div class="kpis"><div><b>' + eur(Math.ceil(debt)) + '</b><span>Schulden</span></div><div><b>' + eur(+(day / 10).toFixed(2)) + '</b><span>Zinsen/min</span></div><div><b>' + nf(A.rate * 100, 1) + ' %</b><span>Zins pro Spieltag</span></div></div>' + meter(debt, A.limit) + '<p class="sub">Dein Rahmen: ' + eur(A.limit) + '. Er wächst mit Vermögen und Rang.</p>' +
+        '<h3>Geld leihen</h3>' + (free >= 100 ? '<div class="wrap">' + steps(free).map((n) => '<button type="button" data-do="loan" data-n="' + n + '">' + eur(n) + '</button>').join('') + '</div>' : '<p class="sub">Dein Rahmen ist ausgeschöpft.</p>') +
+        (debt > 0 ? '<h3>Zurückzahlen</h3><div class="wrap">' + (debt > 400 ? [0.25, 0.5].map((k) => Math.round(debt * k / 100) * 100).filter((n) => n >= 100).map((n) => '<button type="button" data-do="repay" data-n="' + n + '"' + (S.me.cash < n ? ' disabled' : '') + '>' + eur(n) + '</button>').join('') : '') + '<button type="button" class="go" data-do="repay" data-n="alles"' + (S.me.cash < debt ? ' disabled' : '') + '>Alles, ' + eur(Math.ceil(debt)) + '</button></div>' : '') + (S.me.interest ? '<p class="sub" style="margin-top:12px">Bisher bezahlte Zinsen: ' + eur(Math.round(S.me.interest)) + '</p>' : '');
+    }
     function foes() {
       const l = C().rivals; if (!S.me.rank) return '<p>Noch nimmt dich niemand ernst. Ab dem Rang ' + E.RANKS[1].name + ' eröffnen andere Firmen in deiner Nähe und wollen deine Kunden.</p>';
       return '<p class="sub">Sie eröffnen in der Nähe deiner Läden und unterbieten deine Preise. Mit Werbung, Bekanntheit und guten Preisen drängst du sie raus, oder du kaufst sie einfach auf.</p>' + l.map((r) => {
@@ -487,7 +497,7 @@
       }).join('');
     }
     return {
-      view() { const p = ui.part || 'rang'; return head('Konzern') + '<div class="seg parts" role="tablist">' + PARTS.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === p) + '" aria-selected="' + (k === p) + '">' + n + '</button>').join('') + '</div>' + (p === 'rang' ? career() : p === 'marke' ? brand() : foes()); },
+      view() { const p = ui.part || 'rang'; return head('Konzern') + '<div class="seg parts" role="tablist">' + PARTS.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === p) + '" aria-selected="' + (k === p) + '">' + n + '</button>').join('') + '</div>' + (p === 'rang' ? career() : p === 'marke' ? brand() : p === 'bank' ? bank() : foes()); },
       things,
       DO: {
         draft: (d) => { ui.draft = Object.assign({ logo: S.me.logo, color: S.me.color }, ui.draft, { [d.k]: d.v }); render(); },
@@ -497,6 +507,15 @@
       },
     };
   })();
+  /** Aufträge und was gerade in der Welt los ist. */
+  function jobsView() {
+    const on = S.me.jobs.filter((j) => j.end), free = S.me.jobs.filter((j) => !j.end), A = S.affairs, what = (j) => nf(j.qty) + ' ' + GOODS[j.good].name + (j.kind === 'verkauf' ? ' verkaufen' : ' liefern');
+    const top = (j) => badge(GOODS[j.good].icon, S.me.color) + '<span><b>' + what(j) + '</b><small>für ' + esc(j.giver) + '</small></span><span class="pay"><b>' + eur(j.reward) + '</b><small>+' + nf(j.fame, 1) + ' Bekanntheit</small></span>';
+    return head('Aufträge') + (A.news.length ? A.news.map((e) => { const x = E.EVENTS[e.k], up = Object.entries(x.boost); return '<div class="happen" style="--c:' + x.color + '"><i>' + icon(x.icon) + '</i><span><b>' + x.name + (x.km && e.city ? ' bei ' + esc(e.city) : '') + '</b><small>' + x.text + ' Noch ' + time(e.t1 - S.now) + '.</small>' + (up.length ? '<span class="flow">' + up.map(([g, f]) => '<em>' + icon(GOODS[g].icon) + GOODS[g].name + ' ×' + nf(f, 1) + '</em>').join('') + '</span>' : '') + '</span></div>'; }).join('') : '') +
+      (on.length ? '<h3>Läuft</h3>' + on.map((j) => { const need = Math.ceil(j.qty - j.have), have = A.stock[j.good] || 0; return '<div class="job">' + top(j) + '<div class="meter"><i style="width:' + (j.have / j.qty * 100).toFixed(1) + '%"></i></div><small class="left">' + nf(j.have) + ' von ' + nf(j.qty) + ', noch ' + time(j.end - S.now) + '</small>' + (j.kind === 'liefern' ? '<button type="button" class="go" data-do="deliver" data-id="' + j.id + '"' + (have < 1 ? ' disabled' : '') + '>' + (have >= need ? 'Alles liefern' : have >= 1 ? nf(have) + ' liefern' : 'Nichts auf Lager') + '</button>' : '<small class="hint">Zählt von allein</small>') + '<button type="button" class="quiet" data-do="dropJob" data-id="' + j.id + '">Aufgeben</button></div>'; }).join('') : '') +
+      '<h3>Neue Anfragen</h3>' + (free.map((j) => '<div class="job">' + top(j) + '<small class="left">' + j.min + ' Minuten Zeit. Anfrage gilt noch ' + time(j.until - S.now) + '.' + (j.kind === 'liefern' ? ' Du hast ' + nf(A.stock[j.good] || 0) + ' auf Lager.' : '') + '</small><button type="button" class="go" data-do="takeJob" data-id="' + j.id + '"' + (on.length >= 3 ? ' disabled' : '') + '>Annehmen</button><button type="button" class="quiet" data-do="dropJob" data-id="' + j.id + '">Ablehnen</button></div>').join('') || '<p class="sub">Gerade fragt niemand an. Es kommt bald etwas Neues.</p>') +
+      '<p class="sub" style="margin-top:14px">Erfüllte Aufträge bringen Geld und Bekanntheit' + (S.me.done ? ', bisher hast du ' + S.me.done + ' geschafft' : '') + '. Wer eine Frist verpasst, verliert Bekanntheit.</p>';
+  }
   function rivalFirm(b) {
     const r = E.RIVALS[b.owner], x = (S.concern.rivals.find((q) => q.id === b.owner) || { list: [] }).list.find((q) => q.id === b.id) || { price: 1 }, t = TYPES[b.type], low = S.me.rank < 2;
     const own = mine().filter((o) => TYPES[o.type].sell && E.distKm(o.pos, b.pos) < 4 && Object.keys(TYPES[o.type].sell).some((g) => t.sell[g])).sort((p, q) => E.distKm(p.pos, b.pos) - E.distKm(q.pos, b.pos))[0];
@@ -541,6 +560,8 @@
     rename: () => act('settings', { id: ui.id, name: val('newName') }, 'Name geändert.'),
     sale: () => act('forSale', { id: ui.id, price: +val('salePrice') }, 'Die Firma steht jetzt zum Verkauf.'), unsale: () => act('forSale', { id: ui.id, price: null }),
     sure: () => { ui.sure = true; render(); }, unsure: () => { ui.sure = false; render(); }, async demolish() { if ((await act('demolish', { id: ui.id }, 'Firma abgegeben.')).ok) { close(); render(); } },
+    takeJob: (d) => act('takeJob', { id: d.id }, 'Auftrag angenommen. Die Zeit läuft.'), dropJob: (d) => act('dropJob', { id: d.id }), async deliver(d) { const r = await act('deliver', { id: d.id }); if (r.ok) toast(nf(r.q) + ' geliefert.', 'geld'); },
+    repair: (d) => act('repair', { id: d.id }, 'Der Reparaturtrupp hat alles wieder angeschlossen.'), loan: (d) => act('loan', { sum: +d.n }, 'Das Geld ist auf deinem Konto.'), repay: (d) => act('repay', { sum: d.n === 'alles' ? 'alles' : +d.n }, 'Zurückgezahlt.'),
     part: (d) => { ui.part = d.v; render(); }, toFoes: () => open('concern', { part: 'rivalen' }), hireTruck: (d) => { ui.rent = !!d.v; render(); },
     async refill() { const r = await act('refill', { id: ui.id, own: ui.rent ? false : undefined }); if (r.ok) toast('Der LKW ist unterwegs. Ankunft in etwa ' + time(r.ms) + '.', 'geld'); },
     buyTruck: () => act('buyTruck', {}, 'Der LKW gehört dir.'), sellTruck: () => act('sellTruck', {}, 'LKW verkauft.'),
@@ -609,6 +630,7 @@
     game = server ? online() : solo();
     $('codeBox').hidden = !server;
     $('hint').textContent = server ? 'Mehrspieler-Welt: Alle hier spielen auf derselben Karte.' : desktop ? '' : 'Du spielst allein in diesem Browser. Für Mehrspieler die Datei „Mehrspieler starten“ öffnen.';
+    Life.crowd = (pos) => (S ? S.affairs.news : []).reduce((n, e) => n * (E.EVENTS[e.k].crowd && E.eventHere(e, pos) ? E.EVENTS[e.k].crowd : 1), 1);
     Cargo.act = (c, a) => game.cmd ? game.cmd(c, a) : act(c, a);
     await GameMap.init({ onPick, onHover, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
     booted = true; Sky.on = store.get('himmel') !== 'aus'; GameMap.idle(true); GameMap.map.on('zoomend', legend);

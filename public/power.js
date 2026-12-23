@@ -42,7 +42,7 @@ const Power = (() => {
   function flow(now, dt, mid, R, add, height) {
     far = 0; for (const n of nets) {
       const root = n.N[0], out = R + 900; if (n.N.length < 2 || Math.abs(root.p[0] - mid[0]) > out + 1500 || Math.abs(root.p[1] - mid[1]) > out + 1500) continue;
-      if (!(n.next > now)) { const w = E.weather(n.b.pos, now); n.sun = E.sunAt(n.b.pos, now) * w.sun; n.blow = n.wind * w.wind; n.next = now + 700; }
+      if (!(n.next > now)) { const w = E.weather(n.b.pos, now); n.sun = n.b.broken ? 0 : E.sunAt(n.b.pos, now) * w.sun; n.blow = n.b.broken ? 0 : n.wind * w.wind; n.next = now + 700; }
       const sun = n.sun > 0.04 ? Math.min(1, 0.35 + n.sun) : 0, wind = n.blow > 0.04 ? Math.min(1, 0.35 + n.blow) : 0, force = Math.max(root.sun ? sun : 0, root.wind ? wind : 0); if (!force) continue; n.run += dt * (5 + 9 * force);
       const close = (p, r) => Math.abs(p[0] - mid[0]) < r && Math.abs(p[1] - mid[1]) < r;
       for (const a of n.N) {

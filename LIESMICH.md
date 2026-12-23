@@ -20,6 +20,7 @@ Neue Version herausgeben: `version` in `package.json` erhöhen, `npm test`, dann
 - `app/`: Desktop-App und Icon. Bauen mit `tools/build-app.mjs` und `tools/installer.nsi`.
 - `test/`: Tests der Spielregeln, Start mit `npm test`.
 - `public/concern.js`: Karriere (Ränge), Marke und Rivalen, hängt sich in `engine.js` ein. Rivalen plant der Spielserver, das passende Geschäftshaus sucht die Karte (`Cargo.rival`, Befehl `rivalSpot`).
+- `public/affairs.js`: Aufträge, Bank und Ereignisse (auch Sturm und Hitzewelle im Wetter)
 - `public/decals.js`: runde Firmenlogos an Läden, Schildern und LKW
 
 ## Quellen

@@ -229,3 +229,22 @@ test('Marke: Name, Logo, Farbe und Werbung', () => {
   const f = P.fame; ok(E.command(w, p, 'advert', { k: 'flyer', id })); assert.ok(P.fame > f); no(E.command(w, p, 'advert', { k: 'flyer', id }), /läuft hier schon/); no(E.command(w, p, 'advert', { k: 'constructor', id }), /gibt es nicht/); ok(E.command(w, p, 'advert', { k: 'tv' }));
   run(w, 16); assert.equal(P.ads.length, 0); P.rank = 0; no(E.command(w, p, 'advert', { k: 'tv' }), /erst ab dem Rang/);
 });
+const rich = (w) => { const p = player(w, 'Anna'), P = w.players[p]; P.starter = false; P.cash = 1e6; P.goal = 99; return [p, P]; };
+test('Aufträge: Anfragen kommen, liefern und verkaufen zählt, Fristen laufen ab', () => {
+  const w = fresh(), [p, P] = rich(w); const { id } = ok(E.command(w, p, 'build', { type: 'kiosk', ...findKind(BERLIN, 'leer') })); ok(E.command(w, p, 'hire', { id, who: 'all' })); w.buildings[id].auto = 'alles';
+  const got = new Set(); let paid = 0; for (let i = 0; i < 120; i++) { run(w, 1); assert.ok(P.jobs.filter((j) => !j.end).length <= 3); for (const j of P.jobs.slice()) { got.add(j.kind); if (!j.end) { E.command(w, p, 'takeJob', { id: j.id }); } if (j.kind === 'liefern' && j.end) E.command(w, p, 'deliver', { id: j.id }); } paid = P.done || 0; }
+  assert.deepEqual([...got].sort(), ['liefern', 'verkauf']); assert.ok(paid >= 5, 'nur ' + paid + ' geschafft'); 
+  P.jobs = [{ id: 'jx', kind: 'liefern', good: 'moebel', qty: 9, have: 0, giver: 'X', min: 1, until: w.now + 1e6, reward: 10, fame: 1 }]; no(E.command(w, p, 'deliver', { id: 'jx' }), /zuerst an/); ok(E.command(w, p, 'takeJob', { id: 'jx' })); no(E.command(w, p, 'deliver', { id: 'jx' }), /nichts davon/); P.fame = 50; run(w, 2); assert.ok(!P.jobs.some((j) => j.id === 'jx')); assert.ok(P.fame < 48);
+});
+test('Bank: Kredit, Zinsen, Rahmen und Rückzahlung', () => {
+  const w = fresh(), [p, P] = rich(w); P.cash = 10000; const worth = E.view(w, p).me.worth, max = E.view(w, p).affairs.limit;
+  no(E.command(w, p, 'loan', { sum: max + 100 }), /höchstens/); no(E.command(w, p, 'loan', { sum: -5 }), /ungültig/); no(E.command(w, p, 'repay', { sum: 'alles' }), /keine Schulden/); ok(E.command(w, p, 'loan', { sum: 5000 })); assert.equal(P.cash, 15000); assert.equal(E.view(w, p).me.worth, worth);
+  run(w, 10); assert.ok(Math.abs(P.interest - 5000 * E.view(w, p).affairs.rate) < 1); ok(E.command(w, p, 'repay', { sum: 1000 })); assert.equal(Math.round(P.debt), 4000); P.cash = 0; run(w, 5); assert.ok(P.debt > 4000); P.cash = 9000; ok(E.command(w, p, 'repay', { sum: 'alles' })); assert.equal(P.debt, 0);
+});
+test('Ereignisse: Hitzewelle hebt den Umsatz, Sturm legt Strom lahm', () => {
+  const w = fresh(), [p] = rich(w); const { id } = ok(E.command(w, p, 'build', { type: 'eiswagen', pos: BERLIN })), b = w.buildings[id]; b.auto = 'alles'; w.newsAt = 1e18; b.stock.eis = 100; const a0 = b.stock.eis; E.tick(w, w.now + 5000); const usual = a0 - b.stock.eis; b.stock.eis = 100;
+  E.startEvent(w, 'hitze', b); E.tick(w, w.now + 5000); const hot = 100 - b.stock.eis; assert.ok(hot > usual * 2, hot + ' statt ' + usual); run(w, 2); assert.equal(E.weather(BERLIN, w.now).name, 'Hitzewelle'); run(w, 7); assert.equal(w.news.length, 0);
+  const s = ok(E.command(w, p, 'build', { type: 'stromspeicher', pos: [12.2, 53.3] })).id; ok(E.command(w, p, 'unit', { id: s, k: 'wind1', list: [[12.202, 53.3]] })); E.startEvent(w, 'sturm', w.buildings[s]); run(w, 1); assert.ok(w.buildings[s].broken); assert.equal(E.weather([12.2, 53.3], w.now).kind, 'sturm');
+  const have = w.buildings[s].stock.strom || 0; run(w, 1); assert.ok((w.buildings[s].stock.strom || 0) <= have); ok(E.command(w, p, 'repair', { id: s })); assert.ok(!w.buildings[s].broken); no(E.command(w, p, 'repair', { id: s }), /in Ordnung/); run(w, 5); assert.notEqual(E.weather([12.2, 53.3], w.now).name, 'Hitzewelle');
+  w.newsAt = 0; for (let i = 0; i < 40; i++) run(w, 1); assert.ok(w.lastNews);
+});

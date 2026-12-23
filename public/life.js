@@ -262,7 +262,7 @@ const Life = (() => {
   }
   let beat = 0, turnZ = 0, goal = { cars: 0, people: 0 };
   function populate() {
-    const c = map.getCenter(), site = E.siteInfo([c.lng, c.lat]), day = E.sunAt([c.lng, c.lat], clock) > 0.02 ? 1 : 0.65, busy = clamp(site.demand, 0.3, 1.7), Q = LEVELS[level];
+    const c = map.getCenter(), site = E.siteInfo([c.lng, c.lat]), day = E.sunAt([c.lng, c.lat], clock) > 0.02 ? 1 : 0.65, crowd = Life.crowd([c.lng, c.lat]), busy = clamp(site.demand, 0.3, 1.7) * crowd, Q = LEVELS[level];
     goal = { cars: Math.round(Math.min(Q.cars, sim.total / (115 / busy)) * day), people: zoom < PEOPLEZ ? sim.walkers.length : Math.round(Math.min(Q.people, sim.paveTotal / (60 / busy)) * day) };
     const far = full ? sim.R * 0.5 : 0; let k = full ? 14 : 1e3;
     while (sim.cars.length < goal.cars && k-- > 0 && sim.addCar(vehicle(), far)); k = full ? 25 : 1e3; while (sim.walkers.length < goal.people && k-- > 0 && sim.addWalker(dress({}), far));
@@ -287,7 +287,7 @@ const Life = (() => {
   }
   function start(m) { Cargo.start(m); Sky.start(m, 'routes'); m.addLayer(layer, 'routes'); m.addLayer(Sky.drops, 'routes'); sharp(); m.on('moveend', look); setInterval(look, 700); }
   return {
-    set now(v) { clock = v; clockAt = performance.now(); Sky.now = v; }, get now() { return clock; }, local, merc: (x, y) => [(x - anchor.m[0]) / unit, -(y - anchor.m[1]) / unit], get anchor() { return anchor; }, get zoom() { return zoom; }, height: (x, y) => (hilly() ? height(x, y) : 0), door: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.door; }, out: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.out; }, clip, windows, start, setWorld, leave, facing, plan, later, get fps() { return Math.round(1000 / Math.max(frame, 1)); }, get level() { return level; }, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
+    crowd: () => 1, set now(v) { clock = v; clockAt = performance.now(); Sky.now = v; }, get now() { return clock; }, local, merc: (x, y) => [(x - anchor.m[0]) / unit, -(y - anchor.m[1]) / unit], get anchor() { return anchor; }, get zoom() { return zoom; }, height: (x, y) => (hilly() ? height(x, y) : 0), door: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.door; }, out: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.out; }, clip, windows, start, setWorld, leave, facing, plan, later, get fps() { return Math.round(1000 / Math.max(frame, 1)); }, get level() { return level; }, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
     get sim() { return sim; }, lngLat: (x, y) => new maplibregl.MercatorCoordinate(anchor.m[0] + x * unit, anchor.m[1] - y * unit).toLngLat().toArray(), set level(v) { level = v; fixed = true; sharp(); }, get stats() { return { cars: sim.cars.length, people: sim.walkers.length, goal, level, ms: +frame.toFixed(1), inside: sim.walkers.filter((p) => p.hidden).length, lanes: sim.lanes.length, foot: sim.foot ? sim.foot.links.length : 0, shops: shops.filter((s) => s.open).length, customers: sim.walkers.filter((p) => p.free).length }; },
   };
 })();
