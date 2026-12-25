@@ -45,7 +45,8 @@ const Life = (() => {
   function mesh(v, pivot, speed) {
     const vao = gl.createVertexArray(), vb = gl.createBuffer(), S = 40; gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
     [[0, 3, 0], [1, 3, 12], [2, 3, 24], [3, 1, 36]].forEach(([i, n, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, S, o); }); gl.bindVertexArray(null);
-    return { vao, vb, count: v.length / 10, pivot: pivot || 0, speed: speed || 1 };
+    const pos = new Float32Array(v.length / 10 * 3), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0, k = 0; i < v.length; i += 10) for (let a = 0; a < 3; a++) { const x = v[i + a]; pos[k++] = x; if (x < lo[a]) lo[a] = x; if (x > hi[a]) hi[a] = x; }
+    return { vao, vb, pos, lo, hi, count: v.length / 10, pivot: pivot || 0, speed: speed || 1 };
   }
   function draw(h, batch) {
     if (!batch.n) return; gl.bindVertexArray(h.vao); if (!batch.ib) { batch.ib = gl.createBuffer(); }
@@ -82,7 +83,7 @@ const Life = (() => {
       map = m; gl = g; prog = gl.createProgram();
       for (const [k, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const s = gl.createShader(k); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn('Shader:', gl.getShaderInfoLog(s)); gl.attachShader(prog, s); }
       ['p', 'n', 'c', 'part', 'a', 'b', 't', 'u'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog);
-      loc = { m: gl.getUniformLocation(prog, 'm'), pivot: gl.getUniformLocation(prog, 'pivot'), spin: gl.getUniformLocation(prog, 'spin'), night: gl.getUniformLocation(prog, 'night'), glow: gl.getUniformLocation(prog, 'glow'), tint: gl.getUniformLocation(prog, 'tint'), year: gl.getUniformLocation(prog, 'year') }; Facade.init(gl); Decals.init(gl);
+      loc = { m: gl.getUniformLocation(prog, 'm'), pivot: gl.getUniformLocation(prog, 'pivot'), spin: gl.getUniformLocation(prog, 'spin'), night: gl.getUniformLocation(prog, 'night'), glow: gl.getUniformLocation(prog, 'glow'), tint: gl.getUniformLocation(prog, 'tint'), year: gl.getUniformLocation(prog, 'year') }; Facade.init(gl); Decals.init(gl); Aim.init(gl);
       const M = Models, make = { eiswagen: M.iceTruck(), stromspeicher: M.storage(), brunnen: M.well(), front: M.front(), sign: M.sign(), crate: M.crate(), mast: M.mast(), spark: M.spark() };
       make.depot = M.depot(); for (const k in Rigs.MAKE) { make['rig:' + k] = Rigs.MAKE[k](); make['rigf:' + k] = Rigs.MAKE[k](true); } make.sattelShadow = M.shadow(new M.Mesh(), 1.4, 7.1, 0.42);
       for (const k in M.UNITS) make[k] = M.UNITS[k]();
@@ -111,9 +112,49 @@ const Life = (() => {
       if (live && zoom > 15) { sparks.n = 0; sparks.dirty = true; Power.flow(clock + now - clockAt, dt, local(map.getCenter()), 500 * 2 ** Math.max(0, 16.5 - zoom), (x, y, z, s, c) => sparks.add(x, y, z, 0, s * clamp(1.5 + (17.5 - zoom) * 0.7, 1, 3.6), 0, c), (k) => meshes[k].pivot || 10); if (sparks.n) { g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); draw(meshes.spark, sparks); g.depthMask(true); } }
       if (live && blue.n) { g.blendFunc(g.ONE, g.ONE); g.depthMask(false); draw(meshes.spark, blue); g.depthMask(true); }
       if (live && party === 'silvester' && zoom > 13.5) { boom.n = 0; boom.dirty = true; Festive.sparks(now / 1000, local(map.getCenter()), (x, y, z, s, c) => boom.add(x, y, z, 0, s * clamp(1 + (17 - zoom) * 0.35, 0.8, 2.2), 0, c)); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE); g.depthMask(false); draw(meshes.spark, boom); g.depthMask(true); }
+      eye = m; if (aims.length) {
+        for (const t of aims) t.alpha = Math.min(1, (now - t.at) / 140 + 0.15); g.useProgram(prog);
+        Aim.draw(m, aims, map.getPixelRatio(), (list) => { g.useProgram(prog); g.uniformMatrix4fv(loc.m, false, m); for (const p of list) { single.n = 0; single.add(p.x, p.y, p.z, p.yaw, p.scale, p.phase, [1, 1, 1]); draw(p.mesh, single); } }); if (aims.some((t) => t.alpha < 1)) later();
+      }
       g.bindVertexArray(null); if (active()) later();
     },
   };
+
+  // ---------- Zeigen: was steht unter der Maus? ----------
+  let eye = null, aims = [], spots = null; const groups = { hover: null, pick: null };
+  /** Alle Modelle, die man antippen kann: Firma oder Großlager mit den Teilen, aus denen sie bestehen. */
+  function targets() {
+    if (spots) return spots; spots = []; if (!world || !anchor) return spots; const all = []; for (const k in statics) if (!/^(sign|roof|deko:|bau:)/.test(k)) { const d = statics[k].d; for (let i = 0; i < statics[k].n; i++) { const o = i * STRIDE; all.push({ x: d[o], y: d[o + 1], z: d[o + 2], yaw: d[o + 3], scale: d[o + 4], phase: d[o + 5], mesh: ready(k) }); } }
+    const at = (p) => { const q = local(p); return all.filter((s) => Math.abs(s.x - q[0]) < 0.02 && Math.abs(s.y - q[1]) < 0.02); }, add = (o, p) => { const l = at(p); if (l.length) spots.push(Object.assign(o, { pieces: l })); };
+    for (const b of world.buildings) { if (!b.house) add({ firm: b.id }, b.pos); for (const u of b.units || []) add({ firm: b.id, unit: true }, [u[1], u[2]]); }
+    for (const d of world.depots || []) if (d.set) add({ depot: d.id }, d.pos); return spots;
+  }
+  const hull = (rings, top, pos) => { const z = lift(pos); return { rings: rings.map((r) => r.map(local)), z, top: z + top }; };
+  /** Umriss einer eigenen oder fremden Firma, für die Auswahl. */
+  function shape(id) { const b = world && anchor && world.buildings.find((x) => x.id === id); if (!b) return null; if (b.house) return { firm: id, hulls: [hull([b.house.ring], b.house.height + 0.8, b.pos)] }; return targets().find((t) => t.firm === id && !t.unit) || null; }
+  /** Nächste Firma oder nächstes Großlager auf dem Strahl durch den Bildpunkt. house = echtes Haus, das dort zu sehen ist. */
+  function pick(point, house) {
+    if (!eye || !world || zoom < 15) return null; const c = map.getCanvas(), r = Aim.ray(eye, point.x / c.clientWidth * 2 - 1, 1 - point.y / c.clientHeight * 2); if (!r) return null; let best = null, far = Infinity;
+    for (const t of targets()) for (const p of t.pieces) { const d = Aim.hitPiece(r, p); if (d < far) { far = d; best = t; } }
+    for (const b of world.buildings) if (b.house) { const q = local(b.pos); if (Math.hypot(...q) > 4000) continue; const u = hull([b.house.ring], b.house.height + 0.8, b.pos), d = Aim.hitHouse(r, u.rings[0], u.z, u.top); if (d < far) { far = d; best = { firm: b.id, hulls: [u] }; } }
+    if (house) { const u = (house.hulls || [[house.ring]]).map((k) => hull(k, house.height + 0.5, house.pos)); if (!best || Math.min(...u.map((k) => Aim.hitHouse(r, k.rings[0], k.z, k.top))) < far - 1) return { house, hulls: u }; }
+    return best;
+  }
+  /** Vorderstes echtes Haus aus der Liste. Die Umrisse in Metern werden gemerkt, bis der Ankerpunkt wandert. */
+  let flatRings = new WeakMap(), flatFor = null;
+  function house(point, list) {
+    const c = map.getCanvas(), r = eye && zoom >= MINZ && Aim.ray(eye, point.x / c.clientWidth * 2 - 1, 1 - point.y / c.clientHeight * 2); if (!r) return null; if (flatFor !== anchor) { flatFor = anchor; flatRings = new WeakMap(); }
+    const cells = hilly(); let best = null, far = Infinity; for (const h of list) {
+      let q = flatRings.get(h); if (!q) { const ring = h.ring.map(local), xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]); flatRings.set(h, q = { ring, lo: [Math.min(...xs), Math.min(...ys)], hi: [Math.max(...xs), Math.max(...ys)] }); }
+      const z = cells ? lift(h.pos || h.ring[0]) : 0; if (Aim.box(r.o, r.d, [...q.lo, z + h.base], [...q.hi, z + h.height + 0.5]) >= far) continue; const d = Aim.hitHouse(r, q.ring, z + h.base, z + h.height + 0.5); if (d < far) { far = d; best = h; }
+    }
+    return best;
+  }
+  /** Zieht die Linie. what = hover (unter der Maus) oder pick (Fenster ist offen). */
+  function mark(what, t, color) {
+    const old = groups[what]; if (!t && !old) return; groups[what] = t && { pieces: t.pieces, hulls: t.hulls, color: hex(color), at: old && old.key === t.key ? old.at : performance.now(), key: t.key, alpha: 1 };
+    const { hover, pick: p } = groups; aims = [p, hover && !(p && p.key === hover.key) && hover].filter(Boolean); if (map) map.triggerRepaint();
+  }
 
   // ---------- Ort und Welt ----------
   const local = (p) => { const q = maplibregl.MercatorCoordinate.fromLngLat(p); return [(q.x - anchor.m[0]) / unit, -(q.y - anchor.m[1]) / unit]; };
@@ -213,7 +254,7 @@ const Life = (() => {
   /** Schild auf einem Mast, von beiden Seiten lesbar. */
   function post(x, y, z, c, logo, k) { put(statics, 'sign').add(x, y, z, 0, k, 0, c); for (const e of [-1, 1]) plates.push([x, y + e * 0.09 * k, z + 3.55 * k, 0, e, 0.7 * k, c, logo, 1]); }
   function place() {
-    plates.length = 0; cozy = [];
+    plates.length = 0; cozy = []; spots = null;
     for (const k in statics) { statics[k].n = 0; statics[k].dirty = true; } const old = new Map(shops.map((s) => [s.b.id, s])); shops = []; if (!world || !anchor) return;
     stacks = []; yards = []; posts = []; ranks = []; sites = [];
     for (const b of world.buildings) {
@@ -385,7 +426,7 @@ const Life = (() => {
   }
   function start(m) { Cargo.start(m); Sky.start(m, 'routes'); m.addLayer(layer, 'routes'); m.addLayer(Sky.drops, 'routes'); sharp(); m.on('moveend', look); setInterval(() => { look(); calendar(); }, 700); }
   return {
-    crowd: () => 1, set now(v) { clock = v; clockAt = performance.now(); Sky.now = v; }, get now() { return clock; }, local, merc: (x, y) => [(x - anchor.m[0]) / unit, -(y - anchor.m[1]) / unit], get anchor() { return anchor; }, get zoom() { return zoom; }, height: (x, y) => (hilly() ? height(x, y) : 0), door: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.door; }, out: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.out; }, clip, windows, start, setWorld, leave, facing, plan, later, get fps() { return Math.round(1000 / Math.max(frame, 1)); }, get level() { return level; }, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
+    crowd: () => 1, set now(v) { clock = v; clockAt = performance.now(); Sky.now = v; }, get now() { return clock; }, local, merc: (x, y) => [(x - anchor.m[0]) / unit, -(y - anchor.m[1]) / unit], get anchor() { return anchor; }, get zoom() { return zoom; }, height: (x, y) => (hilly() ? height(x, y) : 0), door: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.door; }, out: (id) => { const s = shops.find((q) => q.b.id === id); return s && s.out; }, clip, windows, start, setWorld, leave, facing, plan, later, pick, house, shape, mark, outline: (h) => ({ house: h, hulls: (h.hulls || [[h.ring]]).map((k) => hull(k, h.height + 0.5, h.pos)) }), get ready() { return !!anchor; }, get anchorKey() { return anchor ? anchor.m[0] : 0; }, get fps() { return Math.round(1000 / Math.max(frame, 1)); }, get level() { return level; }, get on() { return on; }, set on(v) { on = v; if (map) map.triggerRepaint(); },
     get sim() { return sim; }, lngLat: (x, y) => new maplibregl.MercatorCoordinate(anchor.m[0] + x * unit, anchor.m[1] - y * unit).toLngLat().toArray(), set level(v) { level = v; fixed = true; sharp(); }, get stats() { return { cars: sim.cars.length, people: sim.walkers.length, goal, level, ms: +frame.toFixed(1), inside: sim.walkers.filter((p) => p.hidden).length, lanes: sim.lanes.length, foot: sim.foot ? sim.foot.links.length : 0, shops: shops.filter((s) => s.open).length, customers: sim.walkers.filter((p) => p.free).length }; },
   };
 })();

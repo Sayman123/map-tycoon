@@ -1,12 +1,12 @@
 {
-  "version": "0.29.0",
-  "file": "game-0.29.0.json.gz",
-  "size": 1828575,
-  "sha256": "aa4da6897e1496f4582fc70e8e7672120f125405e5e41dd001001ce8ec70d170",
+  "version": "0.30.0",
+  "file": "game-0.30.0.json.gz",
+  "size": 1840024,
+  "sha256": "4cadc83c115bd935834efdae1531accf1b8b5974b6f665187ec7cf57c0e6466f",
   "notes": [
-    "Alles bewegt sich: Knöpfe federn, glänzen und Fenster gleiten hinein",
-    "Kacheln neigen sich zur Maus, der Kontostand rollt und zeigt, was etwas gekostet hat",
-    "Übersichtlicher: Reiter mit Symbolen, eigene Farbe je Baubereich, Gelb nur noch für Warnungen",
-    "Bewegung lässt sich unter Mehr ausschalten"
+    "Zeig auf ein Haus oder einen Laden: Er bekommt eine helle Linie und ein kleines Schild mit dem Namen",
+    "Ein Klick irgendwo auf das Gebäude öffnet sofort das Fenster, ohne Umweg über Symbol oder Ansehen",
+    "Ausbauen steht jetzt ganz oben im Fenster, und das offene Gebäude hat eine goldene Linie",
+    "Häuser, die in zwei Hälften mit verschiedenen Farben zerfielen, sind wieder ein Haus"
   ]
 }

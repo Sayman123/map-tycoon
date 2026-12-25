@@ -135,7 +135,7 @@
     paint($('bar'), bar, 'bar');
     const v = VIEWS[ui.view]; $('panel').hidden = !v || !!placing; document.body.classList.toggle('side', !$('panel').hidden);
     if (v && !placing) { const html = v(); if (html) paint($('panel'), html, ui.view + (ui.id || '') + (ui.row || '') + (ui.tab || '') + (ui.part || '')); else close(); }
-    renderPlacer(); Guide.render(guideWorld()); Handy.render({ S, esc, eur, icon, time, store, act, paint, $, clock: () => String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0') });
+    renderPlacer(); markOpen(); Guide.render(guideWorld()); Handy.render({ S, esc, eur, icon, time, store, act, paint, $, clock: () => String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0') });
   }
   /** Was die Assistentin sehen und tun darf. */
   const guideWorld = () => ({ S, E, ui, store, placing, esc, eur, paint, locked, mine, open, el: $('guide'), face: (id) => Faces.svg(id, S.me.color), goto: (id) => DO.goto({ id }), center: () => (booted ? GameMap.map.getCenter().toArray() : [10, 50]), fly: (...a) => GameMap.fly(...a) });
@@ -164,7 +164,7 @@
   const hubList = () => { const l = mine().filter((b) => b.type === 'stromspeicher'); return l.length ? '<h3>An deinen Speichern aufstellen</h3>' + l.map((b) => firmCard(b, (b.units || []).length + ' Anlagen', 'Antippen, um Panels und Windräder aufzustellen')).join('') : ''; };
   const head = (t, ic, color, pic, sub, stars) => '<div class="head">' + (pic ? '<img src="' + Models.picture(pic, color) + '" alt="" width="56" height="56">' : ic ? badge(ic, color) : '') + '<h2>' + esc(t) + (sub ? '<small>' + (stars ? '<span class="star">' + icon('star') + nf(stars, 1) + '</span> ' : '') + esc(sub) + '</small>' : '') + '</h2><button type="button" class="x" data-do="close" aria-label="Schließen">' + icon('x') + '</button></div>';
   function open(view, more) { if (Handy.open && innerWidth < 1100) Handy.toggle(); stopPlacing(); ui = Object.assign({ view }, more); render(); }
-  function close() { ui = { view: null }; $('panel').hidden = true; }
+  function close() { ui = { view: null }; $('panel').hidden = true; markOpen(); }
   const recipe = (t) => {
     const list = (o) => Object.entries(o).map(([g, n]) => nf(n, 1) + ' ' + GOODS[g].name).join(', ');
     if (t.gift) return 'Bringt bis zu ' + nf(t.gift * 100) + ' % mehr Einwohner in den Bezirk';
@@ -316,6 +316,7 @@
     const needs = E.needsGoods(t), parts = [['jetzt', 'Übersicht'], ...(goods.length || t.rent || t.charge || t.guests || t.svc ? [['ware', t.rent ? 'Miete' : t.charge || t.once || SVC.KINDS[t.svc] && t.svc !== 'muell' ? 'Preis' : t.gets ? 'Lager' : 'Preise']] : []), ...(m.stars || (b.house && t.rent) ? [['kunden', t.rent ? 'Bezirk' : 'Kunden']] : []), ...(CREW.canLead(b) ? [['leute', t.staff ? 'Personal' : 'Leitung']] : []), ['mehr', 'Mehr']], part = parts.some(([k]) => k === ui.part) ? ui.part : 'jetzt';
     h += '<div class="seg parts iconed" role="tablist">' + parts.map(([k, n]) => '<button type="button" role="tab" data-do="part" data-v="' + k + '" aria-pressed="' + (k === part) + '" aria-selected="' + (k === part) + '">' + icon({ jetzt: 'layout-dashboard', ware: 'tag', kunden: 'users', leute: 'id-card', mehr: 'ellipsis' }[k]) + n + '</button>').join('') + '</div>';
     if (part === 'jetzt') {
+      if (b.type !== 'zentrale' && !t.gift && !t.rent && b.level < E.MAX_LEVEL) h += '<div class="lift">' + badge('arrow-up', '#17744d') + '<span><b>Stufe ' + (b.level + 1) + '</b><small>' + (t.sell || t.guests ? 'Mehr Kunden und mehr Platz' : 'Schafft mehr pro Minute') + '</small></span><button type="button" class="go" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>Ausbauen, ' + eur(up) + '</button></div>';
       for (const e of S.affairs.news) { const x = E.EVENTS[e.k], up = Object.keys(x.boost).filter((g) => t.sell && t.sell[g]); if (up.length && E.eventHere(e, b.pos)) h += '<p class="trip">' + icon(x.icon) + '<span><b>' + x.name + '</b><small>' + up.map((g) => GOODS[g].name + ' ×' + nf(x.boost[g], 1)).join(', ') + '</small></span></p>'; }
       h += yearLine(b, t);
       if (t.line) h += lineBox(b, f); if (t.fleet) h += '<h3>Fuhrpark<span class="num">' + (S.me.trucks || []).length + ' von ' + V.slots(mine()) + ' Plätzen</span></h3><p class="sub">Freie Fahrzeuge mit Fahrer übernehmen von hier Fahrten für andere Firmen. Die Werkstatt repariert alles von allein.</p><button type="button" class="go big" data-do="toPool">' + icon('truck') + ' Zum Fuhrpark</button>';
@@ -330,7 +331,7 @@
       if (!needs && !t.rent && !t.power && out) { const cap = E.capacity(f, out), have = m.stock[out] || 0; h += '<h3>' + GOODS[out].name + ' im Lager</h3>' + bar(have, cap) + '<p class="sub">' + nf(have) + ' von ' + nf(cap) + ' ' + GOODS[out].unit + '</p>'; }
       if (t.gift || m.mode === 'haushalte') h += townBox(b); h += airBox(b, f);
       if (b.house) h += roofBox(b, f);
-      h += '<div class="wrap">' + (b.type === 'zentrale' ? '<button type="button" class="go" data-do="toLab">' + icon('flask-conical') + ' Zum Labor</button>' : t.gift ? '' : t.rent ? '' : b.level < E.MAX_LEVEL ? '<button type="button" data-do="upgrade"' + (S.me.cash < up ? ' disabled' : '') + '>' + icon('arrow-up') + ' Auf Stufe ' + (b.level + 1) + ' ausbauen, ' + eur(up) + '</button>' : '') + (E.decor.suits(b) ? '<button type="button" data-do="toStyle">' + icon('flower-2') + ' Gestalten' + (b.deko && b.deko.length ? ', +' + nf(E.decor.charm(b, S.now) * 100) + ' %' : '') + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
+      h += '<div class="wrap">' + (b.type === 'zentrale' ? '<button type="button" class="go" data-do="toLab">' + icon('flask-conical') + ' Zum Labor</button>' : '') + (E.decor.suits(b) ? '<button type="button" data-do="toStyle">' + icon('flower-2') + ' Gestalten' + (b.deko && b.deko.length ? ', +' + nf(E.decor.charm(b, S.now) * 100) + ' %' : '') + '</button>' : '') + (t.mobile ? '<button type="button" data-do="move">' + icon('move') + ' Umstellen</button>' : '') + '</div>';
     } else if (part === 'ware') {
       if (t.sell || t.rent || t.charge || t.guests || (t.svc && !t.gets) || m.mode === 'haushalte') h += '<h3><label for="price">' + (t.rent ? 'Miete' : t.svc ? 'Fahrpreis' : t.guests ? 'Eintritt und Preise' : 'Verkaufspreis') + ': <span id="priceOut">' + nf(m.price * 100) + '</span> % vom Ortspreis</label></h3><input id="price" type="range" min="50" max="200" step="5" value="' + Math.round(m.price * 100) + '"><p class="sub">' + (t.rent ? 'Zu teuer, und Familien ziehen aus.' : t.guests ? 'Etwa ' + eur(t.guests.price * Math.sqrt(m.wealth) * m.price) + ' pro Gast. Teurer bringt mehr pro Gast, aber es kommen weniger.' : 'Teurer bringt mehr pro Stück, aber weniger Kunden.') + '</p>';
       if (goods.length) h += '<h3>Waren</h3>' + goods.map((g) => stockRow(b, f, g, site, coming[g] || 0)).join('');
@@ -571,9 +572,10 @@
 
   // ---------- Platzieren ----------
   const needsHouse = E.needsHouse;
-  function openHouse(house, want) { $('tip').hidden = true; open('house', { house, want, id: house.pos.join() }); GameMap.ghost({ color: '#ffc93c', house: { ring: house.ring, height: house.height } }); }
-  const clearPlan = () => { $('tip').hidden = true; mouse = null; if (booted) { GameMap.ghost(null); GameMap.range(null); Plan.show(null); } };
-  function startPlacing(type, mode, id, more) { clearPlan(); ui = { view: null }; placing = Object.assign({ type, mode, id }, more); document.body.classList.add('pick'); render(); }
+  /** Steht in dem Haus schon eine Firma, geht gleich ihr Fenster auf. */
+  function openHouse(house, want) { const k = houseState(house); if (k.used && byId.has(k.used)) return open('firm', { id: k.used }); open('house', { house, want, id: house.pos.join() }); }
+  const clearPlan = () => { unaim(); $('tip').hidden = true; mouse = null; if (booted) { GameMap.ghost(null); GameMap.range(null); Plan.show(null); } };
+  function startPlacing(type, mode, id, more) { unaim(); clearPlan(); ui = { view: null }; placing = Object.assign({ type, mode, id }, more); document.body.classList.add('pick'); render(); }
   function stopPlacing() { placing = null; document.body.classList.remove('pick'); $('placer').hidden = true; clearPlan(); }
   function placeUnits(b, k) { startPlacing('stromspeicher', 'unit', b.id, { k, row: 1 }); GameMap.reach(b); GameMap.fly(b.pos, E.UNITS[k].gap < 20 ? 16.6 : 15.2, 45); }
   /** Etwas aus „Gestalten“ aufstellen, passend zur Hauswand gedreht. */
@@ -613,7 +615,28 @@
     if (!solid()) { const h = GameMap.under(point, pos), k = h && houseHint(h); GameMap.ghost(h ? { house: { ring: h.ring, height: h.height }, color: k[0] } : null); return tip(point, h ? k[1] : 'Zeig auf ein Haus', h ? k[2] : ''); }
     if (placing.pos) return; const r = preview(pos); tip(point, r.ok ? 'Passt' + (r.cost ? ', ' + eur(r.cost) : '') : r.why, r.ok ? 'ok' : 'bad');
   }
-  function onHover(point, l) { if (!placing || !HOVER) return; if (!point) { mouse = null; $('tip').hidden = true; if (!placing.pos) Plan.show(null); return; } mouse = { point, pos: [l.lng, l.lat] }; if (!hovered) hovered = setTimeout(() => requestAnimationFrame(follow), 24); }
+  // Zeigen ohne Bauen: das Gebäude unter der Maus bekommt eine Linie und ein Schild
+  let aim = null, asked = 0;
+  const unaim = () => { clearTimeout(asked); asked = 0; if (!aim) return; aim = null; Life.mark('hover', null); $('tip').hidden = true; GameMap.map.getCanvas().style.cursor = ''; };
+  const keyOf = (t) => (t.firm ? 'f' + t.firm : t.depot ? 'd' + t.depot : t.house ? 'h' + t.house.pos.join() : '');
+  /** Name und kurzer Hinweis für das Schild an der Maus. */
+  function about(t) {
+    if (t.firm) { const b = byId.get(t.firm); if (!b) return null; if (b.my && b.owner === S.me.id) return [b.name, b.my.why || signed(b.my.rev - b.my.exp) + ' pro Minute']; return [b.name, b.sale ? 'Zu kaufen für ' + eur(b.sale) : b.owner === NPC ? 'Steht leer' : 'Gehört ' + player(b.owner).name]; }
+    if (t.depot) { if (t.depot.startsWith('kunde:')) return ['Großkunde', 'Verträge ansehen']; const d = (world.depots || []).find((x) => x.id === t.depot); return d ? [E.DEPOTS[d.n].name, 'Hier kaufen deine Läden ein'] : null; }
+    const h = t.house, k = houseState(h); if (k.used) return byId.has(k.used) ? about({ firm: k.used }) : null; if (k.kind === 'gesperrt') return [k.label || (k.art === 'gewerbe' ? 'Geschäftsgebäude' : 'Öffentliches Gebäude'), 'Gerade nicht zu kaufen', true]; if (k.buyer && k.buyer !== S.me.id) return ['Haus', 'Wird gerade verkauft', true];
+    if (k.kind === 'gewerbe') return [k.label || 'Geschäftsgebäude', 'Frei, sofort zu kaufen']; const n = E.residents(k, E.siteInfo(h.pos)).length; return n ? ['Bewohntes Haus', n === 1 ? 'Eine Familie wohnt hier' : n + ' Familien wohnen hier'] : ['Leeres Haus', 'Frei, sofort zu kaufen'];
+  }
+  function look() {
+    asked = 0; if (!mouse || !S || placing || !booted || GameMap.map.isMoving()) return; const t = GameMap.seek(mouse.point, mouse.pos), a = keyOf(t) && about(t); if (!a) return unaim(); const u = t.house && !t.firm && !t.depot && houseState(t.house).used, key = u ? 'f' + u : keyOf(t);
+    if (!aim || aim.key !== key) { const s = t.shape || (t.firm ? Life.shape(t.firm) : null); Life.mark('hover', s && Object.assign({}, s, { key }), a[2] ? '#cfd8de' : '#ffffff'); GameMap.map.getCanvas().style.cursor = 'pointer'; }
+    aim = { key }; const box = $('tip'); box.hidden = false; box.className = 'name'; box.innerHTML = '<b>' + esc(a[0]) + '</b><small>' + esc(a[1]) + '</small>'; box.style.transform = 'translate(' + Math.min(mouse.point.x + 18, innerWidth - box.offsetWidth - 10) + 'px,' + Math.max(8, mouse.point.y - 58) + 'px)';
+  }
+  /** Goldene Linie um das Gebäude, dessen Fenster gerade offen ist. */
+  function markOpen() {
+    if (!booted || !Life.ready) return; const v = placing ? null : ui.view, key = v === 'firm' ? 'f' + ui.id : v === 'house' ? 'h' + ui.id : '', now = key && key + Life.anchorKey + (byId.get(ui.id) || {}).level; if (now === markOpen.now) return;
+    const s = v === 'firm' ? Life.shape(ui.id) : v === 'house' ? Life.outline(ui.house) : null; markOpen.now = key && !s ? '' : now; Life.mark('pick', s && Object.assign({}, s, { key }), '#ffc93c');
+  }
+  function onHover(point, l, moving) { if (!HOVER) return; if (!placing) { if (!point) { if (!moving) mouse = null; return unaim(); } mouse = { point, pos: [l.lng, l.lat] }; if (!asked) asked = setTimeout(() => requestAnimationFrame(look), 30); return; } if (moving) return; if (!point) { mouse = null; $('tip').hidden = true; if (!placing.pos) Plan.show(null); return; } mouse = { point, pos: [l.lng, l.lat] }; if (!hovered) hovered = setTimeout(() => requestAnimationFrame(follow), 24); }
   async function putMast(pos) { const r = await act('mast', { id: placing.id, pos }); if (r.ok) { toast(r.n + (r.n === 1 ? ' Mast' : ' Masten') + ' gebaut, ' + eur(r.cost), 'geld'); if (placing) GameMap.reach(byId.get(placing.id)); render(); follow(); } }
   async function putUnits(list) { const r = await act('unit', { id: placing.id, k: placing.k, list }); if (r.ok) { render(); follow(); } }
   function setSpot(pos, house) {
@@ -877,7 +900,7 @@
     if (depot) return open('depot', { id: depot });
     if (firm) return open('firm', { id: firm });
     if (house) return openHouse(house);
-    close(); GameMap.ghost(null); render();
+    close(); render();
   }
 
   // ---------- Suche ----------
@@ -922,7 +945,7 @@
     Sound.scene = () => { if (!booted || !S) return { near: 0 }; const z = GameMap.map.getZoom(), c = GameMap.map.getCenter().toArray(), w = E.weather(c, S.now), n = Life.stats.cars; return { near: Math.max(0, Math.min(1, (z - 14.3) / 2.5)), busy: Math.min(1, 0.25 + n / 90), day: E.sunHeight(c, S.now) > 0, rain: w.kind === 'regen' ? 0.7 : w.kind === 'sturm' ? 1 : 0, port: world.buildings.some((b) => b.type === 'hafen' && Math.abs(b.pos[1] - c[1]) < 0.012 && Math.abs(b.pos[0] - c[0]) < 0.02) }; };
     Cargo.act = (c, a) => game.cmd ? game.cmd(c, a) : act(c, a);
     await GameMap.init({ onPick, onHover, onTilesFail: () => toast('Die Straßenkarte lädt gerade nicht. Die Weltkarte funktioniert trotzdem.', 'fehler') });
-    booted = true; Sky.on = store.get('himmel') !== 'aus'; GameMap.idle(true); GameMap.map.on('zoomend', legend); Lens.start(GameMap.map, () => { if (Lens.on) legend(); });
+    booted = true; Sky.on = store.get('himmel') !== 'aus'; GameMap.idle(true); GameMap.map.on('zoomend', legend); GameMap.map.on('moveend', () => { if (mouse && !placing) onHover(mouse.point, GameMap.map.unproject(mouse.point).wrap()); }); Lens.start(GameMap.map, () => { if (Lens.on) legend(); });
     loaded();
     const play = async () => { if (await game.resume()) return; $('where').hidden = true; $('newFirm').hidden = false; $('name').focus({ preventScroll: true }); };
     if (!desktop || server) { if (desktop) { $('toMenu').hidden = false; $('toMenu').onclick = () => desktop.menu(); } return play(); }

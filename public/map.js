@@ -204,8 +204,10 @@ const GameMap = (() => {
   }
   /** Häuser auf der Grenze zweier Kartenteile kommen doppelt. Beide Hälften gelten als ein Haus. */
   function twins() {
-    const edge = [], n = 2 ** 14; for (const k of shown) { const [x, y] = k.split('/').map(Number), a = x / n * 360 - 180, b = (x + 1) / n * 360 - 180, lat = (v) => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI, t = lat(y), u = lat(y + 1); for (const h of parts.get(k)) { h.twin = null; if (h.ring.some((p) => p[0] <= a || p[0] >= b || p[1] >= t || p[1] <= u)) edge.push([h, k]); } }
-    edge.sort((p, q) => q[0].area - p[0].area); edge.forEach(([h, k], i) => { for (let j = 0; j < i; j++) { const [o, l] = edge[j]; if (l === k || o.twin || o.height !== h.height || Math.abs(o.pos[0] - h.pos[0]) > 0.004 || Math.abs(o.pos[1] - h.pos[1]) > 0.003) continue; if (h.ring.some((p) => Kinds.inside(p, o.ring)) || o.ring.some((p) => Kinds.inside(p, h.ring))) { h.twin = o; break; } } });
+    const edge = [], n = 2 ** 14; for (const k of shown) { const [x, y] = k.split('/').map(Number), a = x / n * 360 - 180, b = (x + 1) / n * 360 - 180, lat = (v) => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI, t = lat(y), u = lat(y + 1), dx = (b - a) * 0.025, dy = (t - u) * 0.025;   // jeder Kartenteil ragt etwas in den nächsten hinein
+      for (const h of parts.get(k)) { h.twin = null; if (h.pos && h.ring.some((p) => p[0] <= a + dx || p[0] >= b - dx || p[1] >= t - dy || p[1] <= u + dy)) edge.push([h, k]); } }
+    const mine = new Set((world.houses || []).map((h) => Math.round(h.pos[0] * 2e4) + ',' + Math.round(h.pos[1] * 2e4))), own = ([h]) => +mine.has(Math.round(h.pos[0] * 2e4) + ',' + Math.round(h.pos[1] * 2e4)), dots = (r) => r.concat(r.slice(1).map((p, i) => [(p[0] + r[i][0]) / 2, (p[1] + r[i][1]) / 2]));   // auch Kantenmitten: Ecken liegen oft genau auf der Wand der anderen Hälfte
+    edge.sort((p, q) => own(q) - own(p) || q[0].area - p[0].area); edge.forEach(([h, k], i) => { for (let j = 0; j < i; j++) { const [o, l] = edge[j]; if (l === k || o.twin || o.height !== h.height || Math.abs(o.pos[0] - h.pos[0]) > 0.004 || Math.abs(o.pos[1] - h.pos[1]) > 0.003) continue; if (dots(h.ring).some((p) => Kinds.inside(p, o.ring)) || dots(o.ring).some((p) => Kinds.inside(p, h.ring))) { h.twin = o; break; } } });
   }
   const tint = (c, k) => '#' + [1, 3, 5].map((i) => Math.round(Math.min(255, Math.max(0, parseInt(c.slice(i, i + 2), 16) + k))).toString(16).padStart(2, '0')).join('');
   const kindOf = (h, saved) => { const w = saved.get(Math.round(h.pos[0] * 2e4) + ',' + Math.round(h.pos[1] * 2e4)); return w ? (w.used ? 'mine' : w.buyer ? 'leer' : w.kind) : E.describeHouse(h, h.pos, Date.now() + offset, h.art).kind; };
@@ -242,7 +244,7 @@ const GameMap = (() => {
   function wrap(h) {
     let ring = h.ring; if (ring.length > 80) { const k = Math.ceil(ring.length / 78); ring = ring.filter((_, n) => n % k === 0); ring.push(ring[0]); }
     const raw = { ring, height: h.height, art: h.art, firma: h.firma, label: h.label };
-    try { const fp = E.footprint(raw, h.pos); return fp && { pos: h.pos, house: raw, size: fp.size, area: fp.area, height: fp.height, ring: fp.ring, art: h.art, firma: h.firma, label: h.label }; } catch (e) { return null; }
+    try { const fp = E.footprint(raw, h.pos); return fp && { pos: h.pos, house: raw, size: fp.size, area: fp.area, height: fp.height, ring: fp.ring, art: h.art, firma: h.firma, label: h.label, hulls: h.hull && [h.hull, ...shown.flatMap((k) => (parts.get(k) || []).filter((o) => o.twin === h && o.hull).map((o) => o.hull))] }; } catch (e) { return null; }
   }
 
   /** Freie Geschäftshäuser im Umkreis (km), das nächste zuerst, mit etwas Abstand. null, solange die Karte dort noch nicht gelesen ist. */
@@ -277,7 +279,19 @@ const GameMap = (() => {
     C.forEach(([c, r], i) => { let cur = null; for (let k = 0; k <= 72; k++) { const a = k / 36 * Math.PI, p = [c[0] + Math.cos(a) * r * kx, c[1] + Math.sin(a) * r * ky]; if (C.some(([q, s], j) => j !== i && Math.hypot((p[0] - q[0]) / kx, (p[1] - q[1]) / ky) < s - 0.001)) { cur = null; continue; } if (!cur) out.push(cur = []); cur.push(p); } });
     map.getSource('range').setData({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: out.filter((l) => l.length > 1) } });
   }
-  const under = (point, pos) => (map.getZoom() >= 13.5 ? knownHouse(point) || houseAt(point, pos) : null);
+  /** Was liegt unter diesem Bildpunkt? Pins zuerst, dann das vorderste Gebäude: { firm, depot, house } und seine Form. */
+  function seek(point, pos) {
+    const near = map.getZoom() >= 13.5, pin = map.queryRenderedFeatures([[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]], { layers: ['firms', 'depots'] }).sort((a, b) => (b.properties.k || 0) - (a.properties.k || 0))[0];
+    if (pin) return { [pin.layer.id === 'firms' ? 'firm' : 'depot']: pin.properties.id, house: near ? under(point, pos) : null, pin: true };
+    const house = near ? under(point, pos) : null, t = Life.pick(point, house); if (t) return { firm: t.firm, depot: t.depot, house: t.house || house, shape: t };
+    const hit = !house && touched(pos); return hit ? { [hit.layer.id === 'firms' ? 'firm' : 'depot']: hit.properties.id, house } : { house };
+  }
+  /** Haus unter dem Bildpunkt. Ein Anbau zählt zum großen Haus, Garagen und Schuppen zählen nicht. */
+  function under(point, pos) {
+    if (map.getZoom() < 13.5) return null; if (!kindsOn || !shown.length || map.getZoom() < 14.4) return knownHouse(point) || houseAt(point, pos);
+    const all = shown.flatMap((k) => parts.get(k) || []); let h = Life.house(point, all); if (h && h.art === 'teil') { const at = h.ring[0]; h = all.find((o) => o.art !== 'teil' && o.art !== 'klein' && Kinds.inside(at, o.ring)); }
+    return h && h.art !== 'klein' ? wrap(h.twin || h) : null;
+  }
   function range(pos, km) {
     const kx = km / (111.32 * Math.cos((pos ? pos[1] : 0) * Math.PI / 180)), ky = km / 110.54;
     map.getSource('range').setData(pos ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: Array.from({ length: 65 }, (_, i) => [pos[0] + Math.cos(i / 32 * Math.PI) * kx, pos[1] + Math.sin(i / 32 * Math.PI) * ky]) } } : empty);
@@ -291,13 +305,10 @@ const GameMap = (() => {
     map.on('error', (e) => { if (e.sourceId === 'osm' || /openfreemap/.test(String(e.error && (e.error.url || e.error.message)))) { if (tilesOk) { tilesOk = false; opts.onTilesFail(); } } else console.warn('Karte:', e.error && e.error.message); });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
     map.on('click', (e) => {
-      const pin = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['firms', 'depots'] }).sort((a, b) => (b.properties.k || 0) - (a.properties.k || 0))[0];
-      const l = e.lngLat.wrap(), pos = [l.lng, l.lat], house = under(e.point, pos), hit = pin || !house && touched(pos);
-      onPick({ pos, firm: hit && hit.layer.id === 'firms' && hit.properties.id, depot: hit && hit.layer.id === 'depots' && hit.properties.id, house });
+      const l = e.lngLat.wrap(), pos = [l.lng, l.lat]; onPick(Object.assign({ pos }, seek(e.point, pos)));
     });
     map.on('mousemove', (e) => { if (opts.onHover) opts.onHover(e.point, e.lngLat.wrap()); }); map.on('mouseout', () => { if (opts.onHover) opts.onHover(null); });
-    map.on('mousemove', 'firms', () => { map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', 'firms', () => { map.getCanvas().style.cursor = ''; });
+    map.on('movestart', () => { if (opts.onHover) opts.onHover(null, null, true); });
     await new Promise((r) => (map.isStyleLoaded() ? r() : map.once('style.load', r)));
     moveShips.at = 0; Life.start(map); setInterval(moveShips, 100); map.on('moveend', fitRoads); let news = true; map.on('data', (e) => { if (e.sourceId === 'osm' && e.tile) news = true; }); map.on('moveend', () => { news = true; }); setInterval(() => { if (news && !map.isMoving() && map.isSourceLoaded('osm')) { news = false; readKinds(); } }, 400); setInterval(() => { if (map.getZoom() > 14.3) paintKinds(); }, 20000);
     return map;
@@ -313,5 +324,5 @@ const GameMap = (() => {
     if (on && !map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>' });
     map.setTerrain(on ? { source: 'dem', exaggeration: 1.2 } : null);
   }
-  return { paintYear, housesNear, freeShops, get houseRev() { return houseRev; }, KIND, kinds, under, reach, get kindsOn() { return kindsOn; }, init, range, setWorld, setShips, reroute, pop, ghost, fly, idle, terrain, get map() { return map; } };
+  return { paintYear, housesNear, freeShops, get houseRev() { return houseRev; }, KIND, kinds, under, seek, reach, get kindsOn() { return kindsOn; }, init, range, setWorld, setShips, reroute, pop, ghost, fly, idle, terrain, get map() { return map; } };
 })();
